@@ -4,7 +4,7 @@ import { AnalyzerRunner } from './analyzer-runner'
 import { captureReviewSnapshot } from '../adapters/review-git'
 import type { SymbolAnalysisStatus } from '../language-plugin'
 // code-spider-0pa
-import { closeLspReferenceSessions, LspSymbolSessionPool } from '../adapters/lsp'
+import { closeLspReferenceSessions, LspFileSessionPool } from '../adapters/lsp'
 // code-spider-bik
 import { debugLog } from '../utils/debug'
 // code-spider-ni6
@@ -151,7 +151,7 @@ export class SemanticEnricher {
       'INSERT OR REPLACE INTO symbol_analysis (node_id, status, detail) VALUES (?, ?, ?)'
     )
 
-    const symbolSessions = new LspSymbolSessionPool()
+    const fileSessions = new LspFileSessionPool()
     let symbolWorkMs = 0
     let diagnosticWorkMs = 0
     const processFile = async (node: (typeof filesToProcess)[number]): Promise<void> => {
@@ -189,7 +189,7 @@ export class SemanticEnricher {
           repoRoot,
           language: node.language,
           target: node.path,
-          symbolSessions,
+          fileSessions,
         })
         symbolWorkMs += performance.now() - symbolStart
         // code-spider-7be
@@ -240,6 +240,7 @@ export class SemanticEnricher {
           repoRoot,
           language: node.language,
           target: node.path,
+          fileSessions,
         })
         diagnosticWorkMs += performance.now() - diagnosticStart
         if (status === 'empty' && diagnosticsResult.diagnostics.some(diag => diag.severity === 1)) {
@@ -291,7 +292,7 @@ export class SemanticEnricher {
         await processFile(node)
       }
     }))
-    await symbolSessions.close()
+    await fileSessions.close()
     const failed = workers.find(worker => worker.status === 'rejected')
     if (failed?.status === 'rejected') throw failed.reason
     const filePassMs = performance.now() - filePassStart

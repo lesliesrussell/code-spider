@@ -231,7 +231,9 @@ the run summary. New findings are listed alongside impacted callers and tests.
 Manual runs compare the selected branch tip with its first parent. The
 advisory workflow uses read-only repository permissions.
 It scans base and head concurrently with two semantic file workers each and
-logs file and reference pass durations. Local indexing defaults to one worker and
+logs file and reference pass durations. Symbol queries and diagnostic reports
+share a language-server session during indexing, with standalone fallback for
+unavailable reports. Local indexing defaults to one worker and
 accepts `index --semantic --jobs <n>` to use more.
 Stable fingerprints make findings trackable by CI and agents across runs.
 

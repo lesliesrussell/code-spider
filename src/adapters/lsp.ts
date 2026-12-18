@@ -468,21 +468,28 @@ function sendWorkspaceDidOpens(
 // ~ms per query. Sessions fail soft: a dead session removes itself from the
 // pool and the caller falls back to the per-call path.
 const REQUEST_TIMEOUT_MS = 10_000
+const DIAGNOSTIC_TIMEOUT_MS = 4_000
+const DIAGNOSTIC_IDLE_MS = 350
 
 class PooledLspSession {
   private pending = new Map<number, (response: { result?: unknown; error?: unknown } | null) => void>()
   private nextId = 100
   private openedUris = new Set<string>()
+  private diagnosticReports = new Map<string, { items: LspDiagnostic[]; receivedAt: number }>()
+  private diagnosticWaiters = new Map<string, Set<() => void>>()
+  private diagnosticsUnavailable = false
   private dead = false
 
   private constructor(
     private proc: ReturnType<typeof spawn>,
-    private languageId: string
+    private languageId: string,
+    private captureDiagnostics: boolean,
   ) {}
 
   static open(
     command: string[], repoRoot: string, languageId: string,
     capabilities: object = { textDocument: { references: { dynamicRegistration: false } } },
+    captureDiagnostics = false,
   ): Promise<PooledLspSession | null> {
     return new Promise(resolve => {
       const [bin, ...args] = command
@@ -499,7 +506,7 @@ class PooledLspSession {
         resolve(null)
         return
       }
-      const session = new PooledLspSession(proc, languageId)
+      const session = new PooledLspSession(proc, languageId, captureDiagnostics)
       let resolved = false
       const settle = (value: PooledLspSession | null): void => {
         if (resolved) return
@@ -519,7 +526,7 @@ class PooledLspSession {
       const parser = new JsonRpcFrameParser()
       proc.stdout?.on('data', (chunk: Buffer) => {
         for (const parsed of parser.push(chunk)) {
-          const msg = parsed as { id?: number; result?: unknown; error?: unknown }
+          const msg = parsed as { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown }
           if (!resolved && msg.id === 1 && msg.result !== undefined) {
             clearTimeout(initTimer)
             session.send({ jsonrpc: '2.0', method: 'initialized', params: {} })
@@ -580,6 +587,43 @@ class PooledLspSession {
     return response === null ? null : Array.isArray(response.result) ? normalizeLocations(response.result) : []
   }
 
+  diagnostics(filePath: string): Promise<LspDiagnostic[] | null> {
+    if (this.dead || this.diagnosticsUnavailable) return Promise.resolve(null)
+    const uri = fileUri(filePath)
+    return new Promise(resolve => {
+      const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
+      let idle: ReturnType<typeof setTimeout> | undefined
+      const complete = (items: LspDiagnostic[] | null): void => {
+        clearTimeout(deadline)
+        clearTimeout(idle)
+        waiters.delete(onReport)
+        if (waiters.size === 0) this.diagnosticWaiters.delete(uri)
+        resolve(items)
+      }
+      const onReport = (): void => {
+        if (this.dead) {
+          complete(null)
+          return
+        }
+        const report = this.diagnosticReports.get(uri)
+        if (report === undefined) return
+        clearTimeout(idle)
+        const remaining = DIAGNOSTIC_IDLE_MS - (performance.now() - report.receivedAt)
+        if (remaining <= 0) complete(report.items)
+        else idle = setTimeout(() => complete(report.items), remaining)
+      }
+      const deadline = setTimeout(() => {
+        // A provider that has never published should not add a full wait
+        // before every standalone fallback. A late report restores pooling.
+        this.diagnosticsUnavailable = this.diagnosticReports.size === 0
+        complete(this.diagnosticReports.get(uri)?.items ?? null)
+      }, DIAGNOSTIC_TIMEOUT_MS)
+      waiters.add(onReport)
+      this.diagnosticWaiters.set(uri, waiters)
+      onReport()
+    })
+  }
+
   request(method: string, params: object): Promise<{ result?: unknown; error?: unknown } | null> {
     if (this.dead) return Promise.resolve(null)
     const id = this.nextId++
@@ -620,7 +664,16 @@ class PooledLspSession {
     }
   }
 
-  private dispatch(msg: { id?: number; result?: unknown; error?: unknown }): void {
+  private dispatch(msg: { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown }): void {
+    if (this.captureDiagnostics && msg.method === 'textDocument/publishDiagnostics') {
+      const report = msg.params as { uri?: string; diagnostics?: LspDiagnostic[] } | undefined
+      if (report?.uri && this.openedUris.has(report.uri) && Array.isArray(report.diagnostics)) {
+        this.diagnosticsUnavailable = false
+        this.diagnosticReports.set(report.uri, { items: report.diagnostics, receivedAt: performance.now() })
+        for (const notify of this.diagnosticWaiters.get(report.uri) ?? []) notify()
+      }
+      return
+    }
     if (msg.id === undefined) return
     const resolver = this.pending.get(msg.id)
     if (resolver === undefined) return
@@ -632,24 +685,18 @@ class PooledLspSession {
     this.dead = true
     for (const [, resolver] of this.pending) resolver(null)
     this.pending.clear()
+    for (const waiters of this.diagnosticWaiters.values()) for (const notify of waiters) notify()
+    this.diagnosticReports.clear()
   }
 }
 
 // Owned by a single enrichment pass. Concurrent workers share startup and
 // close every server before reference resolution begins.
-export class LspSymbolSessionPool {
+export class LspFileSessionPool {
   private readonly sessions = new Map<string, Promise<PooledLspSession | null>>()
 
   async getSymbols(command: string[], repoRoot: string, languageId: string, filePath: string): Promise<LspSymbol[] | null> {
-    const key = JSON.stringify([command, repoRoot, languageId])
-    let connection = this.sessions.get(key)
-    if (connection === undefined) {
-      connection = PooledLspSession.open(command, repoRoot, languageId, {
-        textDocument: { documentSymbol: { hierarchicalDocumentSymbolSupport: true } },
-      })
-      this.sessions.set(key, connection)
-    }
-    const session = await connection
+    const session = await this.getSession(command, repoRoot, languageId)
     if (!session?.alive) return null
 
     const text = readFileSync(filePath, 'utf8')
@@ -658,6 +705,25 @@ export class LspSymbolSessionPool {
     if (response === null || response.error !== undefined ||
         (response.result !== null && !Array.isArray(response.result))) return null
     return applyInferredSelectionRanges(normalizeDocumentSymbolResult(response.result), text)
+  }
+
+  async getDiagnostics(command: string[], repoRoot: string, languageId: string, filePath: string): Promise<LspDiagnostic[] | null> {
+    const session = await this.getSession(command, repoRoot, languageId)
+    if (!session?.alive) return null
+    session.ensureOpen([{ path: filePath, text: readFileSync(filePath, 'utf8') }])
+    return session.diagnostics(filePath)
+  }
+
+  private getSession(command: string[], repoRoot: string, languageId: string): Promise<PooledLspSession | null> {
+    const key = JSON.stringify([command, repoRoot, languageId])
+    let connection = this.sessions.get(key)
+    if (connection === undefined) {
+      connection = PooledLspSession.open(command, repoRoot, languageId, {
+        textDocument: { documentSymbol: { hierarchicalDocumentSymbolSupport: true }, publishDiagnostics: {} },
+      }, true)
+      this.sessions.set(key, connection)
+    }
+    return connection
   }
 
   async close(): Promise<void> {
@@ -842,9 +908,9 @@ async function tryRealLspDiagnostics(
     filePath,
     repoRoot,
     capabilities: { textDocument: { publishDiagnostics: {} } },
-    timeoutMs: 4000,
+    timeoutMs: DIAGNOSTIC_TIMEOUT_MS,
     onTimeout: () => diagnostics,
-    idleFinishMs: 350,
+    idleFinishMs: DIAGNOSTIC_IDLE_MS,
     idleResult: () => diagnostics,
     onInitialized: ({ send, targetText, scheduleIdleFinish }) => {
       send({ jsonrpc: '2.0', method: 'textDocument/didOpen', params: {
@@ -875,14 +941,14 @@ export class LspAdapter {
     repoRoot = process.cwd(),
     commandOverride?: string[],
     allowHeuristicFallback = false,
-    symbolSessions?: LspSymbolSessionPool,
+    fileSessions?: LspFileSessionPool,
   ): Promise<LspResult> {
     const langLower = language.toLowerCase()
     const selectedCommand = commandOverride
 
     if (selectedCommand !== undefined) {
       try {
-        const realSymbols = await symbolSessions?.getSymbols(selectedCommand, repoRoot, langLower, filePath)
+        const realSymbols = await fileSessions?.getSymbols(selectedCommand, repoRoot, langLower, filePath)
           ?? await tryRealLspDocumentSymbols(filePath, selectedCommand, langLower, repoRoot)
         if (realSymbols !== null) {
           return { filePath, symbols: realSymbols, diagnostics: [] }
@@ -1028,6 +1094,7 @@ export class LspAdapter {
     language: string,
     repoRoot = process.cwd(),
     commandOverride?: string[],
+    fileSessions?: LspFileSessionPool,
   ): Promise<{ diagnostics: LspDiagnostic[]; error?: string }> {
     const langLower = language.toLowerCase()
     const selectedCommand = commandOverride
@@ -1037,7 +1104,8 @@ export class LspAdapter {
     }
 
     try {
-      const diagnostics = await tryRealLspDiagnostics(filePath, selectedCommand, langLower, repoRoot)
+      const diagnostics = await fileSessions?.getDiagnostics(selectedCommand, repoRoot, langLower, filePath)
+        ?? await tryRealLspDiagnostics(filePath, selectedCommand, langLower, repoRoot)
       if (diagnostics !== null) {
         return { diagnostics }
       }

@@ -6,7 +6,7 @@ import type { Database } from 'bun:sqlite'
 // code-spider-d12
 import { loadDefaultAnalyzerRegistrySafe } from '../analyzer-registry-loader'
 import type { AnalyzerCapability, AnalyzerRegistryDocument } from '../analyzer-registry'
-import { LspAdapter, type LspDiagnostic, type LspLocation, type LspSymbol, type LspSymbolSessionPool } from '../adapters/lsp'
+import { LspAdapter, type LspDiagnostic, type LspLocation, type LspSymbol, type LspFileSessionPool } from '../adapters/lsp'
 import { BuiltinLanguagePluginRegistry } from '../language-plugin-registry'
 import type { LanguagePlugin, PluginAnalyzerDescriptor, PluginExecutionAttempt, SymbolAnalysisStatus } from '../language-plugin'
 
@@ -130,7 +130,7 @@ export class AnalyzerRunner {
     return inserted
   }
 
-  async executeSymbols(args: RunnerArgsBase & { symbolSessions?: LspSymbolSessionPool }): Promise<RunnerSymbolResult> {
+  async executeSymbols(args: RunnerArgsBase & { fileSessions?: LspFileSessionPool }): Promise<RunnerSymbolResult> {
     const languageId = this.plugins.normalizeLanguageId(args.language)
     if (languageId === undefined) {
       return { analyzerId: null, symbols: [], symbolAnalysisStatus: 'unavailable', error: `unsupported-language: ${args.language}` }
@@ -141,7 +141,7 @@ export class AnalyzerRunner {
     return this.executePluginSymbols(args, languageId, plugin)
   }
 
-  async executeDiagnostics(args: RunnerArgsBase): Promise<RunnerDiagnosticsResult> {
+  async executeDiagnostics(args: RunnerArgsBase & { fileSessions?: LspFileSessionPool }): Promise<RunnerDiagnosticsResult> {
     const languageId = this.plugins.normalizeLanguageId(args.language)
     if (languageId === undefined) {
       return { analyzerId: null, diagnostics: [], error: `unsupported-language: ${args.language}` }
@@ -192,7 +192,7 @@ export class AnalyzerRunner {
   }
 
   private async executePluginSymbols(
-    args: RunnerArgsBase & { symbolSessions?: LspSymbolSessionPool },
+    args: RunnerArgsBase & { fileSessions?: LspFileSessionPool },
     languageId: string,
     plugin: LanguagePlugin,
   ): Promise<RunnerSymbolResult> {
@@ -200,7 +200,7 @@ export class AnalyzerRunner {
       repoRoot: args.repoRoot,
       filePath: args.filePath,
       languageId,
-      ...(args.symbolSessions ? { symbolSessions: args.symbolSessions } : {}),
+      ...(args.fileSessions ? { fileSessions: args.fileSessions } : {}),
     })
     const analyzerId = this.recordPluginAttempts(args.db, args.runId, args.nodeId, languageId, 'symbols', args.target, args.repoRoot, result.attempts)
     return {
@@ -215,7 +215,7 @@ export class AnalyzerRunner {
   }
 
   private async executePluginDiagnostics(
-    args: RunnerArgsBase,
+    args: RunnerArgsBase & { fileSessions?: LspFileSessionPool },
     languageId: string,
     plugin: LanguagePlugin,
   ): Promise<RunnerDiagnosticsResult> {
@@ -223,6 +223,7 @@ export class AnalyzerRunner {
       repoRoot: args.repoRoot,
       filePath: args.filePath,
       languageId,
+      ...(args.fileSessions ? { fileSessions: args.fileSessions } : {}),
     })
     const analyzerId = this.recordPluginAttempts(args.db, args.runId, args.nodeId, languageId, 'diagnostics', args.target, args.repoRoot, result.attempts)
     return { analyzerId, diagnostics: result.items as LspDiagnostic[], error: result.error }

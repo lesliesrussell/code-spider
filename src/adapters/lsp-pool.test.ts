@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { Indexer } from '../services/indexer'
 import { SemanticEnricher } from '../services/semantic-enricher'
 import { AnalyzerRunner } from '../services/analyzer-runner'
+import { openDb } from '../db/init'
 import type { AnalyzerRegistryDocument } from '../analyzer-registry'
 
 const tempDirs: string[] = []
@@ -66,6 +67,19 @@ process.stdin.on('data', chunk => {
       continue
     }
     if (msg.method === 'initialized') continue
+    if (msg.method === 'textDocument/didOpen') {
+      const uri = msg.params?.textDocument?.uri ?? ''
+      const match = /\\/f(\\d+)\\.ts$/.exec(uri)
+      if (!match) continue
+      const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 8 } }
+      send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: {
+        uri, diagnostics: [{ range, severity: 2, message: 'initial ' + match[1] }],
+      } })
+      setTimeout(() => send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: {
+        uri, diagnostics: match[1] === '0' ? [] : [{ range, severity: 2, message: 'final ' + match[1] }],
+      } }), 15)
+      continue
+    }
     if (msg.method === 'textDocument/documentSymbol') {
       const uri = msg.params?.textDocument?.uri ?? ''
       const fileMatch = /\\/src\\/f(\\d+)\\.ts$/.exec(uri)
@@ -119,7 +133,7 @@ function makeRegistry(serverPath: string): AnalyzerRegistryDocument {
             kind: 'lsp',
             tool: 'node',
             command: [process.execPath, serverPath],
-            capabilities: ['symbols', 'refs'],
+            capabilities: ['symbols', 'refs', 'diagnostics'],
             priority: 100,
           },
         ],
@@ -138,17 +152,26 @@ async function enrich(root: string, serverPath: string) {
 }
 
 describe('pooled LSP sessions', () => {
-  test('concurrent symbol extraction and reference queries each reuse one server', async () => {
+  test('concurrent symbols and diagnostics share a server and preserve each file’s final report', async () => {
     const root = makeRepo(6)
     const spawnLog = join(root, 'spawns.log')
     writeFileSync(spawnLog, '')
-    const { result } = await enrich(root, writeFakeServer(spawnLog, 6))
+    const { result, dbPath, runId } = await enrich(root, writeFakeServer(spawnLog, 6))
 
     // 6 files x 1 symbol = 6 reference queries; edges land
     expect(result.symbolEdgesAdded).toBeGreaterThanOrEqual(6)
     const spawns = readFileSync(spawnLog, 'utf8').trim().split('\n').filter(Boolean).length
     expect(result.symbolsAdded).toBe(6)
     expect(spawns).toBe(2)
+    expect(result.diagnosticsAdded).toBe(5)
+    const db = openDb(dbPath)
+    try {
+      const reports = db.query(`SELECT n.path, d.message FROM diagnostics d JOIN nodes n ON n.id = d.node_id
+        WHERE d.run_id = ? ORDER BY n.path`).all(runId)
+      expect(reports).toEqual([1, 2, 3, 4, 5].map(index => ({ path: `src/f${index}.ts`, message: `final ${index}` })))
+    } finally {
+      db.close()
+    }
   })
 
   test('a crashed pooled session falls back per-call and enrichment completes', async () => {
