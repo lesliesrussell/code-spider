@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import { AnalyzerRunner } from '../services/analyzer-runner'
+import { runCommand } from '../mcp/run-command'
 import runRefs from './refs'
 // code-spider-5jl
 import { captureLogs, cleanupTempDirs, makeTempRepo } from '../test-helpers'
@@ -66,6 +67,38 @@ function seedEdgeReference(dbPath: string): void {
 }
 
 describe('refs command', () => {
+  test('MCP reports the older semantic run and distinguishes empty results from skipped queries', async () => {
+    const repoRoot = makeTempRepo('code-spider-refs-coverage')
+    const dbPath = seedRefsDb(repoRoot)
+    const db = openDb(dbPath)
+    db.query(
+      `INSERT INTO runs (id, started_at, completed_at, repo_root, repo_commit, tool_version)
+       SELECT 2, started_at, completed_at, repo_root, 'def5678', tool_version FROM runs WHERE id = 1`
+    ).run()
+    const setCoverage = db.query('UPDATE symbols SET metadata_json = ? WHERE id = 1')
+    const read = async () => JSON.parse(await runCommand({
+      command: 'refs', args: ['ExampleService'], flags: { 'indexed-only': true }, repoRoot, dbPath,
+    }))
+
+    try {
+      setCoverage.run(JSON.stringify({ referenceCoverage: 'completed', refQuery: { externalRefs: 0 } }))
+      const empty = await read()
+      expect(empty.indexRun).toEqual({ id: 1, commit: 'abc1234', fallbackFrom: 2 })
+      expect(empty.references).toEqual([])
+      expect(empty.coverage.definitions[0]).toMatchObject({ status: 'completed', externalRefs: 0 })
+
+      for (const status of ['budget-skipped', 'unavailable', 'failed']) {
+        setCoverage.run(JSON.stringify({ referenceCoverage: status }))
+        const incomplete = await read()
+        expect(incomplete.mode).toBe('indexed-symbols')
+        expect(incomplete.degraded).toBe(true)
+        expect(incomplete.coverage.definitions[0]).toMatchObject({ status, externalRefs: null })
+      }
+    } finally {
+      db.close()
+    }
+  })
+
   test('marks indexed fallback as degraded in json output', async () => {
     const repoRoot = makeTempRepo('code-spider-refs-json')
     const dbPath = seedRefsDb(repoRoot)

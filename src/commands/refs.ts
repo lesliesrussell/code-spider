@@ -7,8 +7,27 @@ import { AnalyzerRunner } from '../services/analyzer-runner'
 import { recordIngestedNodes } from '../services/token-ledger'
 import { resolve, relative } from 'node:path'
 
+interface ReferenceCoverage {
+  symbolId: number
+  path: string | null
+  status: string
+  externalRefs: number | null
+}
+
+function printCoverage(coverage: ReferenceOutput['coverage']): void {
+  if (coverage.definitions.length === 0) {
+    console.log('  Reference coverage unavailable: no indexed definition')
+    return
+  }
+  for (const item of coverage.definitions) {
+    const summary = item.externalRefs === null ? item.status : `${item.status}, ${item.externalRefs} uses found`
+    console.log(`  ${coverage.source} coverage for ${item.path ?? 'unknown file'}: ${summary}`)
+  }
+}
+
 interface ReferenceOutput {
   symbol: string
+  indexRun: ReturnType<typeof Navigator.describeQueryRun>
   // code-spider-bl7: 'indexed-edges' = requested fast path over symbol_edges
   mode: 'lsp-references' | 'indexed-symbols' | 'indexed-edges'
   definitions: ReturnType<SemanticQueryService['findReferenceSeedDefinitions']>
@@ -19,6 +38,7 @@ interface ReferenceOutput {
     endLine: number | null
     endColumn: number | null
   }>
+  coverage: { source: 'indexed' | 'live'; definitions: ReferenceCoverage[] }
   errors: string[]
   degraded: boolean
   degradationReason?: string
@@ -38,18 +58,23 @@ export default async function run(ctx: CliContext): Promise<void> {
     console.error('No index found. Run: code-spider index')
     process.exit(1)
   }
-  if (fallbackFrom !== null) {
+  const indexRun = Navigator.describeQueryRun(db, runId, fallbackFrom)
+  if (fallbackFrom !== null && !ctx.json) {
     console.error(`Note: latest run #${fallbackFrom} has no semantic data; using run #${runId}. Refresh with: code-spider index --semantic`)
   }
 
   const query = new SemanticQueryService(db, runId)
   const definitions = query.findReferenceSeedDefinitions(symbol)
+  const indexedOnly = ctx.flags['indexed-only'] === true
+  const coverage: ReferenceOutput['coverage'] = { source: indexedOnly ? 'indexed' : 'live', definitions: [] }
   if (definitions.length === 0) {
     const indexedMatches = query.findIndexedReferences(symbol)
     const response: ReferenceOutput = {
       symbol,
+      indexRun,
       mode: 'indexed-symbols',
       definitions: [],
+      coverage,
       references: indexedMatches,
       errors: [],
       degraded: true,
@@ -59,7 +84,9 @@ export default async function run(ctx: CliContext): Promise<void> {
       console.log(JSON.stringify(response, null, 2))
       return
     }
+    console.log(Navigator.formatQueryRun(indexRun))
     console.log(`No definitions found for ${symbol}`)
+    printCoverage(coverage)
     return
   }
 
@@ -69,26 +96,39 @@ export default async function run(ctx: CliContext): Promise<void> {
   // code-spider-bl7
   // --indexed-only reads references persisted as symbol_edges at index time
   // (enclosing-symbol granularity) instead of spawning live LSP sessions.
-  if (ctx.flags['indexed-only'] === true) {
+  if (indexedOnly) {
+    coverage.definitions = definitions.map(definition => {
+      const stored = query.getReferenceCoverage(definition.symbolId)
+      const status = definition.anchorLine === null || definition.anchorColumn === null
+        ? 'missing-position' : stored.status
+      return { symbolId: definition.symbolId, path: definition.path, ...stored, status }
+    })
     const edgeRefs = query.findEdgeReferences(definitions.map(d => d.symbolId))
-    const references = edgeRefs.length > 0 ? edgeRefs : query.findIndexedReferences(symbol)
+    const confirmedEmpty = coverage.definitions.every(item => item.status === 'completed' && item.externalRefs === 0)
+    const useEdges = edgeRefs.length > 0 || confirmedEmpty
+    const references = useEdges ? edgeRefs : query.findIndexedReferences(symbol)
     const response: ReferenceOutput = {
       symbol,
-      mode: edgeRefs.length > 0 ? 'indexed-edges' : 'indexed-symbols',
+      indexRun,
+      mode: useEdges ? 'indexed-edges' : 'indexed-symbols',
       definitions,
       references,
+      coverage,
       errors: [],
-      degraded: false,
+      degraded: !useEdges,
+      degradationReason: useEdges ? undefined : 'No reference edges available; using indexed symbol matches',
     }
     if (ctx.json) {
       console.log(JSON.stringify(response, null, 2))
       return
     }
+    console.log(Navigator.formatQueryRun(indexRun))
+    printCoverage(coverage)
     if (references.length === 0) {
-      console.log(`No indexed references found for ${symbol} (try without --indexed-only, or re-run: code-spider index --semantic)`)
+      console.log(`No indexed references found for ${symbol}`)
       return
     }
-    console.log(`Indexed references for ${symbol}`)
+    console.log(useEdges ? `Indexed references for ${symbol}` : `Fallback symbol matches for ${symbol}`)
     console.log()
     for (const reference of references) {
       const line = reference.line !== null ? reference.line + 1 : '?'
@@ -110,6 +150,7 @@ export default async function run(ctx: CliContext): Promise<void> {
 
   for (const definition of definitions) {
     if (definition.path === null || definition.anchorLine === null || definition.anchorColumn === null) {
+      coverage.definitions.push({ symbolId: definition.symbolId, path: definition.path, status: 'missing-position', externalRefs: null })
       continue
     }
 
@@ -125,8 +166,18 @@ export default async function run(ctx: CliContext): Promise<void> {
       position: { line: definition.anchorLine, character: definition.anchorColumn },
     })
 
-    if (result.error) errors.push(result.error)
-    for (const location of result.locations) {
+    const status = result.status ?? (result.error ? 'failed' : 'completed')
+    if (result.error && status !== 'completed') errors.push(result.error)
+    const uses = result.locations.filter(location =>
+      resolve(location.path) !== absolutePath ||
+      location.range.start.line !== definition.anchorLine ||
+      location.range.start.character !== definition.anchorColumn
+    )
+    coverage.definitions.push({
+      symbolId: definition.symbolId, path: definition.path, status,
+      externalRefs: status === 'completed' ? uses.length : null,
+    })
+    for (const location of uses) {
       const path = relative(ctx.repoRoot, location.path)
       references.push({
         path,
@@ -147,19 +198,22 @@ export default async function run(ctx: CliContext): Promise<void> {
       other.endColumn === reference.endColumn
     ) === index
   )
-  const fallbackReferences = deduped.length > 0 ? deduped : query.findIndexedReferences(symbol)
-  const mode = deduped.length > 0 ? 'lsp-references' : 'indexed-symbols'
-  const degraded = mode !== 'lsp-references'
-  const degradationReason = degraded
+  const completed = coverage.definitions.every(item => item.status === 'completed')
+  const mode = deduped.length > 0 || completed ? 'lsp-references' : 'indexed-symbols'
+  const fallbackReferences = mode === 'lsp-references' ? deduped : query.findIndexedReferences(symbol)
+  const degraded = !completed
+  const degradationReason = mode === 'indexed-symbols'
     ? errors.length > 0
       ? `Fell back to indexed symbol matches after LSP references returned no locations (${errors.join('; ')})`
       : 'Fell back to indexed symbol matches because LSP references returned no locations'
-    : undefined
+    : degraded ? 'Live reference coverage is incomplete' : undefined
   const response: ReferenceOutput = {
     symbol,
+    indexRun,
     mode,
     definitions,
     references: fallbackReferences,
+    coverage,
     errors,
     degraded,
     degradationReason,
@@ -171,7 +225,9 @@ export default async function run(ctx: CliContext): Promise<void> {
   }
 
   if (fallbackReferences.length === 0) {
+    console.log(Navigator.formatQueryRun(indexRun))
     console.log(`No references found for ${symbol}`)
+    printCoverage(coverage)
     if (errors.length > 0) {
       console.log()
       for (const error of errors) console.log(`  ${error}`)
@@ -179,12 +235,14 @@ export default async function run(ctx: CliContext): Promise<void> {
     return
   }
 
-  if (degraded) {
+  if (mode === 'indexed-symbols') {
     console.log(`Fallback references for ${symbol}`)
     console.log(`  ${degradationReason}`)
   } else {
     console.log(`References for ${symbol}`)
   }
+  console.log(Navigator.formatQueryRun(indexRun))
+  printCoverage(coverage)
   console.log()
   for (const reference of fallbackReferences) {
     const line = reference.line !== null ? reference.line + 1 : '?'

@@ -8,6 +8,7 @@ import { SemanticEnricher } from './semantic-enricher'
 import { AnalyzerRunner } from './analyzer-runner'
 import { openDb } from '../db/init'
 import { runCommand } from '../mcp/run-command'
+import { SemanticQueryService } from './semantic-query'
 import type { AnalyzerRegistryDocument } from '../analyzer-registry'
 
 const tempDirs: string[] = []
@@ -141,6 +142,9 @@ describe('symbol edge population', () => {
          WHERE se.run_id = ?`
       )
       .all(indexResult.runId) as Array<{ fromKey: string; toKey: string; kind: string }>
+    const query = new SemanticQueryService(db, indexResult.runId)
+    const [definition] = query.findReferenceSeedDefinitions('ExampleService')
+    expect(query.getReferenceCoverage(definition!.symbolId)).toEqual({ status: 'completed', externalRefs: 1 })
     db.close()
 
     expect(edges).toEqual([

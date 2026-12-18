@@ -22,7 +22,8 @@ export default async function run(ctx: CliContext): Promise<void> {
     console.error('No index found. Run: code-spider index')
     process.exit(1)
   }
-  if (fallbackFrom !== null) {
+  const indexRun = Navigator.describeQueryRun(db, runId, fallbackFrom)
+  if (fallbackFrom !== null && !ctx.json) {
     console.error(`Note: latest run #${fallbackFrom} has no embeddings; using run #${runId}. Refresh with: code-spider index --embed`)
   }
 
@@ -46,11 +47,12 @@ export default async function run(ctx: CliContext): Promise<void> {
   recordIngestedNodes(db, runId, matches.map(m => m.key))
 
   if (ctx.json) {
-    console.log(JSON.stringify({ query, matches }, null, 2))
+    console.log(JSON.stringify({ query, indexRun, matches }, null, 2))
     return
   }
 
-  console.log(`Find: "${query}"  (run #${runId})`)
+  console.log(`Find: "${query}"`)
+  console.log(Navigator.formatQueryRun(indexRun))
   console.log()
   if (matches.length === 0) {
     console.log('  (no matches)')

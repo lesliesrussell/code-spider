@@ -329,7 +329,13 @@ export class SemanticEnricher {
       byPath.set(row.path, list)
     }
 
-    db.query('DELETE FROM symbol_edges WHERE run_id = ?').run(runId)
+    db.transaction(() => {
+      db.query('DELETE FROM symbol_edges WHERE run_id = ?').run(runId)
+      db.query(`UPDATE symbols SET metadata_json = json_set(
+        json_remove(CASE WHEN json_valid(metadata_json) THEN metadata_json ELSE '{}' END, '$.refQuery'),
+        '$.referenceCoverage', 'budget-skipped'
+      ) WHERE run_id = ?`).run(runId)
+    })()
     const insertEdge = db.prepare(
       'INSERT INTO symbol_edges (run_id, from_symbol_id, to_symbol_id, kind, metadata_json) VALUES (?,?,?,?,?)'
     )
@@ -337,7 +343,12 @@ export class SemanticEnricher {
     // The budget means most symbols are never queried; consumers (unused-
     // export analysis) must distinguish "no references" from "never asked".
     // refQuery.externalRefs counts non-declaration locations.
-    const updateMetadata = db.prepare('UPDATE symbols SET metadata_json = ? WHERE id = ?')
+    const updateCoverage = db.prepare(
+      "UPDATE symbols SET metadata_json = json_set(metadata_json, '$.referenceCoverage', ?) WHERE id = ?"
+    )
+    const updateRefCount = db.prepare(
+      "UPDATE symbols SET metadata_json = json_set(metadata_json, '$.refQuery', json_object('externalRefs', ?)) WHERE id = ?"
+    )
     const seen = new Set<string>()
     let added = 0
     let queries = 0
@@ -392,19 +403,11 @@ export class SemanticEnricher {
             insertEdge.run(runId, enclosing.id, target.id, 'references', JSON.stringify({ analyzer_id: refs.analyzerId }))
             added++
           }
-          // code-spider-9cg: stamp the query outcome onto the symbol.
-          if (refs.analyzerId !== null) {
-            const row = db.query<{ metadata_json: string | null }, [number]>('SELECT metadata_json FROM symbols WHERE id = ?').get(target.id)
-            let metadata: Record<string, unknown> = {}
-            try {
-              metadata = row?.metadata_json !== null && row?.metadata_json !== undefined ? (JSON.parse(row.metadata_json) as Record<string, unknown>) : {}
-            } catch {
-              metadata = {}
-            }
-            metadata['refQuery'] = { externalRefs }
-            updateMetadata.run(JSON.stringify(metadata), target.id)
-          }
+          const status = refs.status ?? (refs.error ? 'failed' : 'completed')
+          updateCoverage.run(status, target.id)
+          if (status === 'completed') updateRefCount.run(externalRefs, target.id)
         } catch (err) {
+          updateCoverage.run('failed', target.id)
           debugLog('semantic-enricher', `reference resolution failed for ${path}:${target.name}`, err)
         }
       }

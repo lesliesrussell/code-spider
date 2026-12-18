@@ -180,6 +180,15 @@ export class SemanticQueryService {
     })
   }
 
+  getReferenceCoverage(symbolId: number): { status: string; externalRefs: number | null } {
+    const row = this.db.query<{ status: string | null; externalRefs: number | null }, [number, number]>(
+      `SELECT json_extract(metadata_json, '$.referenceCoverage') AS status,
+              json_extract(metadata_json, '$.refQuery.externalRefs') AS externalRefs
+       FROM symbols WHERE run_id = ? AND id = ? AND json_valid(metadata_json)`
+    ).get(this.runId, symbolId)
+    return { status: row?.status ?? 'unknown', externalRefs: row?.status === 'completed' ? row.externalRefs : null }
+  }
+
   // code-spider-bl7
   // References persisted as symbol_edges at index time: the enclosing symbol
   // of each use site, anchored at that symbol's selection range. Coarser than

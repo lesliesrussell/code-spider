@@ -9,6 +9,7 @@ import { resolve, relative } from 'node:path'
 
 interface DefinitionOutput {
   symbol: string
+  indexRun: ReturnType<typeof Navigator.describeQueryRun>
   mode: 'semantic-definitions' | 'indexed-symbols'
   matches: Array<{
     path: string
@@ -39,7 +40,8 @@ export default async function run(ctx: CliContext): Promise<void> {
     console.error('No index found. Run: code-spider index')
     process.exit(1)
   }
-  if (fallbackFrom !== null) {
+  const indexRun = Navigator.describeQueryRun(db, runId, fallbackFrom)
+  if (fallbackFrom !== null && !ctx.json) {
     console.error(`Note: latest run #${fallbackFrom} has no semantic data; using run #${runId}. Refresh with: code-spider index --semantic`)
   }
 
@@ -116,6 +118,7 @@ export default async function run(ctx: CliContext): Promise<void> {
     : undefined
   const response: DefinitionOutput = {
     symbol,
+    indexRun,
     mode,
     matches,
     errors,
@@ -130,6 +133,7 @@ export default async function run(ctx: CliContext): Promise<void> {
 
   if (matches.length === 0) {
     console.log(`No definitions found for ${symbol}`)
+    console.log(Navigator.formatQueryRun(indexRun))
     return
   }
 
@@ -142,6 +146,7 @@ export default async function run(ctx: CliContext): Promise<void> {
   } else {
     console.log(`Definitions for ${symbol}`)
   }
+  console.log(Navigator.formatQueryRun(indexRun))
   console.log()
 
   for (const match of matches) {

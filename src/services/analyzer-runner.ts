@@ -25,7 +25,10 @@ export interface RunnerDiagnosticsResult {
   error?: string
 }
 
+export type ReferenceAttemptStatus = 'completed' | 'unavailable' | 'failed'
+
 export interface RunnerReferencesResult {
+  status?: ReferenceAttemptStatus
   analyzerId: number | null
   locations: Array<LspLocation & { path: string }>
   error?: string
@@ -151,11 +154,11 @@ export class AnalyzerRunner {
   async executeReferences(args: RunnerArgsBase & { position: { line: number; character: number } }): Promise<RunnerReferencesResult> {
     const languageId = this.plugins.normalizeLanguageId(args.language)
     if (languageId === undefined) {
-      return { analyzerId: null, locations: [], error: `unsupported-language: ${args.language}` }
+      return { status: 'unavailable', analyzerId: null, locations: [], error: `unsupported-language: ${args.language}` }
     }
 
     const plugin = this.plugins.getByLanguage(languageId)
-    if (plugin === undefined) return { analyzerId: null, locations: [], error: `no-plugin: ${languageId}` }
+    if (plugin === undefined) return { status: 'unavailable', analyzerId: null, locations: [], error: `no-plugin: ${languageId}` }
     return this.executePluginReferences(args, languageId, plugin)
   }
 
@@ -234,7 +237,12 @@ export class AnalyzerRunner {
       position: args.position,
     })
     const analyzerId = this.recordPluginAttempts(args.db, args.runId, args.nodeId, languageId, 'refs', args.target, args.repoRoot, result.attempts)
+    const status = result.attempts.some(attempt =>
+      (attempt.status === 'success' || attempt.status === 'no_result') && !attempt.errorMessage
+    ) ? 'completed' : result.attempts.some(attempt => attempt.status === 'error' || attempt.status === 'no_result')
+      ? 'failed' : 'unavailable'
     return {
+      status,
       analyzerId,
       locations: result.items.map(reference => ({
         uri: `file://${reference.path}`,

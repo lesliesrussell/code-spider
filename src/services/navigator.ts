@@ -116,6 +116,16 @@ export class Navigator {
     return Navigator.resolveRunFor(db, repoRoot, 'symbols')
   }
 
+  static describeQueryRun(db: Database, runId: number, fallbackFrom: number | null) {
+    const run = new Navigator(db, runId).getRunInfo()
+    return { id: runId, commit: run?.repo_commit ?? null, fallbackFrom }
+  }
+
+  static formatQueryRun(run: ReturnType<typeof Navigator.describeQueryRun>): string {
+    const fallback = run.fallbackFrom === null ? '' : ` (fallback from run #${run.fallbackFrom})`
+    return `Index run #${run.id} · ${run.commit?.slice(0, 12) ?? 'unknown commit'}${fallback}`
+  }
+
   // code-spider-47p
   static runExists(db: Database, repoRoot: string, runId: number): boolean {
     const row = db.query<{ id: number }, [number, string]>(
