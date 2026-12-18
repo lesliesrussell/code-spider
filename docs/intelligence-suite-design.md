@@ -229,7 +229,9 @@ The repository's **Code Spider review** GitHub Actions workflow compares a
 pull request's head with its merge base and publishes a Markdown report in
 the run summary. New findings are listed alongside impacted callers and tests.
 Manual runs compare the selected branch tip with its first parent. The
-advisory workflow uses read-only repository permissions.
+analysis job uses read-only repository permissions. On same-repository PRs,
+a separate publisher creates or updates one advisory comment with links to
+the reviewed commit. Fork PRs still receive the Actions summary.
 It scans base and head concurrently with two semantic file workers each and
 logs file and reference pass durations. Symbol queries and diagnostic reports
 share a language-server session during indexing, with standalone fallback for

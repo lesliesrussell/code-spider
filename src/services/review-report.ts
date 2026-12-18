@@ -17,11 +17,20 @@ function inline(value: string): string {
     .replace(/[\\`*_{}\[\]()#!|~]/g, '\\$&')
 }
 
-export function renderReviewMarkdown(review: Review): string {
+export function renderReviewMarkdown(review: Review, sourceUrl?: URL): string {
   const lines = [
     '# Code Spider review', '',
     `Base ${review.base.commit.slice(0, 12)} · Head ${review.worktree.head.slice(0, 12)} · ${review.files.length} changed ${review.files.length === 1 ? 'file' : 'files'}`,
   ]
+  const sourceLink = (path: string, line?: number | null, column?: number | null): string => {
+    const position = line == null ? '' : `:${line}${column == null ? '' : `:${column}`}`
+    const label = `${inline(path)}${position}`
+    if (sourceUrl === undefined || path.startsWith('/') || path.split('/').includes('..')) return label
+    const url = new URL(sourceUrl)
+    url.pathname = `${url.pathname.replace(/\/$/, '')}/${path.split('/').map(encodeURIComponent).join('/')}`
+    url.hash = line == null ? '' : `L${line}`
+    return `[${label}](<${url.href}>)`
+  }
   const section = <T>(title: string, entries: T[], format: (entry: T) => string): void => {
     lines.push('', `## ${title}`)
     if (entries.length === 0) {
@@ -55,16 +64,15 @@ export function renderReviewMarkdown(review: Review): string {
     })
   }
   section('Unchanged callers', review.callers, caller => {
-    const position = caller.line === null ? '' : `:${caller.line}${caller.column === null ? '' : `:${caller.column}`}`
     const precision = caller.precision === 'reference' ? '' : ' (enclosing symbol)'
-    return `${inline(caller.path)}${position} → ${inline(caller.symbol)} in ${inline(caller.targetPath)}${precision}`
+    return `${sourceLink(caller.path, caller.line, caller.column)} → ${inline(caller.symbol)} in ${inline(caller.targetPath)}${precision}`
   })
   if (review.importers.length > 0) {
     section('Unchanged file-level importers', review.importers, importer =>
       `${inline(importer.path)} → ${inline(importer.targetPath)}${importer.confidence < 1 ? ' (lower confidence)' : ''}`)
   }
   section('Related tests', review.tests, test =>
-    `${inline(test.path)} covers ${inline(test.subject)}${test.confidence < 1 ? ' (inferred)' : ''}`)
+    `${test.changed ? inline(test.path) : sourceLink(test.path)} covers ${inline(test.subject)}${test.confidence < 1 ? ' (inferred)' : ''}`)
 
   lines.push('', '## Coverage', '')
   for (const [label, snapshot, side] of [['Base', review.base, 'before'], ['Head', review.worktree, 'after']] as const) {

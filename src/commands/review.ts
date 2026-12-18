@@ -6,8 +6,11 @@ import { findingComparisonMessage, renderReviewMarkdown } from '../services/revi
 export default async function run(ctx: CliContext): Promise<void> {
   const base = ctx.flags['base'] ?? 'HEAD'
   const format = ctx.flags['format']
-  if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md')) {
-    console.error('Usage: code-spider review [--base <ref>] [--json | --format md]')
+  const source = ctx.flags['source-url']
+  const sourceUrl = typeof source === 'string' ? URL.parse(source) : null
+  if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md') ||
+      (source !== undefined && (format !== 'md' || sourceUrl?.protocol !== 'https:' || sourceUrl.username || sourceUrl.password))) {
+    console.error('Usage: code-spider review [--base <ref>] [--json | --format md [--source-url <https-url>]]')
     process.exit(1)
   }
   const db = openDb(ctx.dbPath)
@@ -18,7 +21,7 @@ export default async function run(ctx: CliContext): Promise<void> {
       return
     }
     if (format === 'md') {
-      console.log(renderReviewMarkdown(review).trimEnd())
+      console.log(renderReviewMarkdown(review, sourceUrl ?? undefined).trimEnd())
       return
     }
 

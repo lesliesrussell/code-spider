@@ -155,6 +155,11 @@ describe('symbol edge population', () => {
     })
     expect(markdown).toContain('src/consumer.ts:1:10 → ExampleService')
     expect(markdown).toContain('src/consumer.test.ts covers src/consumer.ts')
+    const linked = await runCommand({
+      command: 'review', flags: { format: 'md', 'source-url': 'https://github.com/example/repo/blob/snapshot' },
+      repoRoot, dbPath, json: false,
+    })
+    expect(linked).toContain('[src/consumer.ts:1:10](<https://github.com/example/repo/blob/snapshot/src/consumer.ts#L1>)')
   })
 
   test('--semantic enrichment writes references edges between symbols', async () => {

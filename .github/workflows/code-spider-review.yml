@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
+    outputs:
+      report: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -78,11 +80,67 @@ jobs:
           cat "$REVIEW_DIR/base-analysis.log" "$REVIEW_DIR/head-analysis.log"
 
       - name: Publish advisory review summary
+        id: summary
         if: always()
+        env:
+          REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [[ -n "${REVIEW_BASE:-}" && -x dist/code-spider ]] &&
-             dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md > "$REVIEW_DIR/review.md"; then
+             dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md \
+               --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" > "$REVIEW_DIR/review.md"; then
             cat "$REVIEW_DIR/review.md" >> "$GITHUB_STEP_SUMMARY"
+            echo "report=$REVIEW_DIR/review.md" >> "$GITHUB_OUTPUT"
           else
             printf '# Code Spider review\n\nReview generation did not complete. See the workflow logs for details.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.summary.outputs.report != ''
+        with:
+          name: advisory-review
+          path: ${{ steps.summary.outputs.report }}
+          retention-days: 1
+
+  comment:
+    name: Update the PR walkthrough
+    needs: review
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.review.outputs.report != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: advisory-review
+          path: ${{ runner.temp }}/advisory-review
+
+      - name: Upsert the review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker='<!-- code-spider-advisory-review -->'
+          endpoint="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          comment_ids=$(gh api --paginate "$endpoint?per_page=100" --jq \
+            '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- code-spider-advisory-review -->"))) | .id')
+          comment_id=${comment_ids%%$'\n'*}
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
+          if [[ "$current_head" != "$PR_HEAD" ]]; then
+            echo 'The pull request head changed. Skipping the stale report.'
+            exit 0
+          fi
+
+          body=$(mktemp)
+          {
+            printf '%s\n\n' "$marker"
+            cat "$RUNNER_TEMP/advisory-review/review.md"
+            printf '\nReviewed commit %s · [Actions run](%s/%s/actions/runs/%s)\n' \
+              "\`$PR_HEAD\`" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > "$body"
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F "body=@$body" --jq .html_url
+          else
+            gh api --method POST "$endpoint" -F "body=@$body" --jq .html_url
           fi
