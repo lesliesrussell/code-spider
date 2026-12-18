@@ -373,6 +373,10 @@ function runLspSession<T>(opts: LspSessionOptions<T>): Promise<T | null> {
       const body = JSON.stringify(msg)
       proc.stdin?.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
     }
+    proc.stdin?.on('error', err => {
+      debugLog('lsp', `server input closed: ${opts.filePath}`, err)
+      complete(null, false)
+    })
 
     let targetText = ''
     if (opts.readTargetFile !== false) {
@@ -505,6 +509,12 @@ class PooledLspSession {
         resolve(value)
       }
       const initTimer = setTimeout(() => settle(null), REQUEST_TIMEOUT_MS)
+      proc.stdin?.on('error', err => {
+        debugLog('lsp-pool', 'server input closed', err)
+        session.markDead()
+        session.close()
+        settle(null)
+      })
 
       const parser = new JsonRpcFrameParser()
       proc.stdout?.on('data', (chunk: Buffer) => {
@@ -587,12 +597,11 @@ class PooledLspSession {
   }
 
   close(): void {
+    const wasAlive = this.alive
     this.markDead()
-    try {
+    if (wasAlive) {
       this.send({ jsonrpc: '2.0', id: 99_999, method: 'shutdown', params: null })
       this.send({ jsonrpc: '2.0', method: 'exit', params: null })
-    } catch {
-      // already gone
     }
     try {
       this.proc.kill()

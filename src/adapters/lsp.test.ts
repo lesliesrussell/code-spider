@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 // code-spider-gqd code-spider-e3d
-import { JsonRpcFrameParser, LspAdapter, applyInferredSelectionRanges, classifySymbolSignal, liveLspProcessCount, normalizeDocumentSymbolResult, trackProc } from './lsp'
+import { JsonRpcFrameParser, LspAdapter, LspSymbolSessionPool, applyInferredSelectionRanges, classifySymbolSignal, liveLspProcessCount, normalizeDocumentSymbolResult, trackProc } from './lsp'
 
 const tempDirs: string[] = []
 
@@ -206,13 +206,14 @@ describe('LSP session against a misbehaving server (e2e)', () => {
     }
   })
 
-  for (const mode of ['malformed-json', 'garbage', 'truncated', 'silent']) {
+  for (const mode of ['malformed-json', 'garbage', 'truncated', 'silent', 'closed-input']) {
     test(`${mode} server reports a symbol request failure without hanging or leaking`, async () => {
       const { repoRoot, filePath } = makeTargetFile()
       const procsBefore = liveLspProcessCount()
       const started = Date.now()
+      const symbolSessions = mode === 'closed-input' ? new LspSymbolSessionPool() : undefined
       try {
-        const result = await new LspAdapter().getSymbols(filePath, 'typescript', repoRoot, ['bun', fakeServer, mode])
+        const result = await new LspAdapter().getSymbols(filePath, 'typescript', repoRoot, ['bun', fakeServer, mode], false, symbolSessions)
         expect(result.symbols).toEqual([])
         expect(result.error).toBe('symbol-request-failed')
         // The server exits on its own in every mode — well under the 10s timeout.
@@ -222,6 +223,7 @@ describe('LSP session against a misbehaving server (e2e)', () => {
         await new Promise(resolve => setTimeout(resolve, 200))
         expect(liveLspProcessCount()).toBeLessThanOrEqual(procsBefore)
       } finally {
+        await symbolSessions?.close()
         rmSync(repoRoot, { recursive: true, force: true })
       }
     })

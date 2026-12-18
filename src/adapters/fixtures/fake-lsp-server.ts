@@ -9,6 +9,9 @@
 //   garbage        — raw non-LSP bytes, then exits
 //   truncated      — header promising more bytes than ever arrive, then exits
 //   silent         — never answers documentSymbol, exits after a beat
+//   closed-input   — closes the input pipe before answering initialize
+
+import { closeSync } from 'node:fs'
 
 const mode = process.argv[2] ?? 'happy'
 
@@ -31,6 +34,10 @@ process.stdin.on('data', (chunk: Buffer) => {
 
   if (!initialized && buf.includes('"method":"initialize"')) {
     initialized = true
+    if (mode === 'closed-input') {
+      closeSync(0)
+      setTimeout(() => process.exit(0), 100)
+    }
     process.stdout.write(frame({ jsonrpc: '2.0', id: 1, result: { capabilities: {} } }))
     return
   }
