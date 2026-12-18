@@ -9,6 +9,12 @@ import { EmbeddingService } from '../services/embeddings'
 import { resolve } from 'node:path'
 
 export default async function run(ctx: CliContext): Promise<void> {
+  const jobsFlag = ctx.flags['jobs']
+  const jobs = jobsFlag === undefined ? 1 : typeof jobsFlag === 'string' ? Number(jobsFlag) : NaN
+  if (!Number.isSafeInteger(jobs) || jobs < 1) {
+    console.error('Invalid --jobs value (expected a positive integer)')
+    process.exit(1)
+  }
   const targetPath = ctx.args[0] !== undefined ? resolve(ctx.args[0]) : ctx.repoRoot
   const dbPath = typeof ctx.flags['db'] === 'string'
     ? ctx.dbPath
@@ -58,6 +64,7 @@ export default async function run(ctx: CliContext): Promise<void> {
       repoRoot: targetPath,
       runId: result.runId,
       dbPath,
+      jobs,
       // code-spider-mbc
       ...(maxFiles !== undefined ? { maxFiles } : {}),
       // code-spider-oun
@@ -67,6 +74,8 @@ export default async function run(ctx: CliContext): Promise<void> {
       // code-spider-oun
       const carriedStr = enrichResult.filesCarried > 0 ? ` (${enrichResult.filesCarried} files carried forward)` : ''
       console.log(`✓ Semantic: ${enrichResult.symbolsAdded} symbols, ${enrichResult.diagnosticsAdded} diagnostics${carriedStr}`)
+      const { filePassMs, symbolWorkMs, diagnosticWorkMs, referencePassMs } = enrichResult.timing
+      console.log(`  Files ${filePassMs}ms (${jobs} jobs, ${symbolWorkMs}ms symbol work, ${diagnosticWorkMs}ms diagnostic work) · references ${referencePassMs}ms`)
       // code-spider-5rz
       if (enrichResult.filesSkipped > 0) {
         console.log(`  Note: ${enrichResult.filesSkipped} files beyond the enrichment cap were skipped`)

@@ -56,7 +56,7 @@ jobs:
           binary="$GITHUB_WORKSPACE/dist/code-spider"
           database="$REVIEW_DIR/index.db"
           scan_snapshot() {
-            "$binary" index "$1" --db "$database" --semantic --max-files all &&
+            "$binary" index "$1" --db "$database" --semantic --max-files all --jobs 4 &&
               "$binary" intelligence scan --repo "$1" --db "$database" --json > "$2"
           }
 

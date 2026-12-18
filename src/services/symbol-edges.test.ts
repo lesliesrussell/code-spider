@@ -134,7 +134,7 @@ describe('symbol edge population', () => {
     const { runId } = await new Indexer().run({ repoRoot, dbPath })
     await new SemanticEnricher(
       new AnalyzerRunner({ registry: makeRegistry(writeFakeServer()), commandExists: () => true })
-    ).run({ repoRoot, dbPath, runId })
+    ).run({ repoRoot, dbPath, runId, jobs: 4 })
 
     const path = join(repoRoot, 'src/service.ts')
     writeFileSync(path, readFileSync(path, 'utf8').replace('ExampleService', 'ReplacementService'))

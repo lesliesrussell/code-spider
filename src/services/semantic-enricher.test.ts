@@ -46,6 +46,35 @@ function makeEnricher(): SemanticEnricher {
 }
 
 describe('SemanticEnricher incremental', () => {
+  test('honors the file worker limit and completes extraction for every file', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'code-spider-semantic-jobs-'))
+    tempDirs.push(repoRoot)
+    const dbPath = join(repoRoot, '.code-spider', 'index.db')
+    for (const name of ['alpha', 'beta', 'gamma', 'delta', 'epsilon']) {
+      writeFileSync(join(repoRoot, `${name}.ts`), `export function ${name}() {}\n`)
+    }
+    const { runId } = await new Indexer().run({ repoRoot, dbPath })
+    const runner = new AnalyzerRunner({ registry: HEURISTIC_REGISTRY, commandExists: () => false })
+    const executeSymbols = runner.executeSymbols.bind(runner)
+    let active = 0
+    let peak = 0
+    runner.executeSymbols = async args => {
+      peak = Math.max(peak, ++active)
+      try {
+        await Bun.sleep(10)
+        return await executeSymbols(args)
+      } finally {
+        active--
+      }
+    }
+
+    const result = await new SemanticEnricher(runner).run({ repoRoot, dbPath, runId, jobs: 2 })
+    expect(peak).toBe(2)
+    expect(result.filesProcessed).toBe(5)
+    expect(result.symbolsAdded).toBe(5)
+    expect(result.errors).toBe(0)
+  })
+
   test('reports empty symbol results and failed requests even when an older run has symbols', async () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'code-spider-symbol-analysis-'))
     tempDirs.push(repoRoot)

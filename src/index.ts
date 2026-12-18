@@ -18,11 +18,12 @@ const USAGE = `code-spider <command> [options]
 Commands:
   doctor [semantic|repo|perf]          Check environment and analysis readiness
   inspect [path]                       Inspect a repository without writing inside it
-  index [path] [--semantic] [--embed] [--incremental] [--max-files <n|all>]
+  index [path] [--semantic] [--embed] [--incremental] [--max-files <n|all>] [--jobs <n>]
                                        Index a repository; --semantic adds symbol enrichment
                                        (default cap 100 files; --max-files all lifts it);
                                        --embed adds nomic-embed-text vectors (needs ollama);
                                        --incremental reuses results for unchanged files
+                                       --jobs bounds concurrent semantic file analyzers (default 1)
   overview [--run <id>]                Repository overview (default: latest run)
   zones [--kind <language>] [--limit <n>]
                                        List top-level zones, optionally by dominant language

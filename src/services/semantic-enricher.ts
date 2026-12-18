@@ -16,6 +16,7 @@ export interface EnrichOptions {
   dbPath: string
   languages?: string[]
   maxFiles?: number
+  jobs?: number
   // code-spider-oun
   // Carry forward symbols/diagnostics from the previous completed run for
   // files whose stat fingerprint (size + mtime) is unchanged; only changed
@@ -37,6 +38,7 @@ export interface EnrichResult {
   symbolEdgesAdded: number
   analyzersRecorded: number
   errors: number
+  timing: { filePassMs: number; symbolWorkMs: number; diagnosticWorkMs: number; referencePassMs: number }
 }
 
 // code-spider-5rz
@@ -58,6 +60,8 @@ export class SemanticEnricher {
   async run(opts: EnrichOptions): Promise<EnrichResult> {
     const { repoRoot, runId, dbPath } = opts
     const maxFiles = opts.maxFiles ?? 100
+    const jobs = opts.jobs ?? 1
+    if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error('Semantic jobs must be a positive integer')
 
     const db = openDb(dbPath)
     const snapshot = db.query<{ fingerprint: string }, [number]>(
@@ -147,8 +151,10 @@ export class SemanticEnricher {
       'INSERT OR REPLACE INTO symbol_analysis (node_id, status, detail) VALUES (?, ?, ?)'
     )
 
-    for (const node of filesToProcess) {
-      if (node.path === null || node.language === null) continue
+    let symbolWorkMs = 0
+    let diagnosticWorkMs = 0
+    const processFile = async (node: (typeof filesToProcess)[number]): Promise<void> => {
+      if (node.path === null || node.language === null) return
       const fullPath = join(repoRoot, node.path)
 
       // code-spider-oun
@@ -168,11 +174,12 @@ export class SemanticEnricher {
         diagnosticsAdded += Number(diagnosticCopy.changes)
         saveSymbolAnalysis.run(node.id, previous.status, previous.detail)
         filesCarried++
-        continue
+        return
       }
 
       let symbolsRecorded = false
       try {
+        const symbolStart = performance.now()
         const symbolResult = await this.runner.executeSymbols({
           db,
           runId,
@@ -182,6 +189,7 @@ export class SemanticEnricher {
           language: node.language,
           target: node.path,
         })
+        symbolWorkMs += performance.now() - symbolStart
         // code-spider-7be
         if (symbolResult.error !== undefined && symbolResult.errorKind !== 'no-symbols') {
           errors++
@@ -221,6 +229,7 @@ export class SemanticEnricher {
         saveSymbolAnalysis.run(node.id, status, status === 'failed' ? symbolResult.error ?? null : null)
         symbolsRecorded = true
 
+        const diagnosticStart = performance.now()
         const diagnosticsResult = await this.runner.executeDiagnostics({
           db,
           runId,
@@ -230,6 +239,7 @@ export class SemanticEnricher {
           language: node.language,
           target: node.path,
         })
+        diagnosticWorkMs += performance.now() - diagnosticStart
         if (status === 'empty' && diagnosticsResult.diagnostics.some(diag => diag.severity === 1)) {
           saveSymbolAnalysis.run(node.id, 'uncertain', 'Symbol extraction returned no symbols and diagnostics reported errors')
         }
@@ -269,6 +279,20 @@ export class SemanticEnricher {
       }
     }
 
+    // Each worker owns one file at a time. The reference pass waits for all
+    // symbols so it can resolve a caller in any indexed file.
+    const filePassStart = performance.now()
+    let nextFile = 0
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(jobs, filesToProcess.length) }, async () => {
+      while (nextFile < filesToProcess.length) {
+        const node = filesToProcess[nextFile++]!
+        await processFile(node)
+      }
+    }))
+    const failed = workers.find(worker => worker.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
+    const filePassMs = performance.now() - filePassStart
+
     // code-spider-5rz code-spider-oun
     if (filesCarried > 0) {
       debugLog('semantic-enricher', `carried forward ${filesCarried} unchanged files from the previous run`)
@@ -280,6 +304,7 @@ export class SemanticEnricher {
     // code-spider-0pa: pooled LSP sessions stay warm for the whole pass and
     // are torn down here — leaked servers would outlive the CLI.
     let symbolEdgesAdded = 0
+    const referencePassStart = performance.now()
     try {
       symbolEdgesAdded = await this.populateSymbolEdges(db, runId, repoRoot)
     } finally {
@@ -301,7 +326,13 @@ export class SemanticEnricher {
     if (snapshot && captureReviewSnapshot(repoRoot)?.fingerprint !== snapshot.fingerprint) {
       db.query('DELETE FROM review_snapshots WHERE run_id = ?').run(runId)
     }
-    return { filesProcessed: filesToProcess.length, filesSkipped, filesCarried, symbolsAdded, diagnosticsAdded, symbolEdgesAdded, analyzersRecorded, errors }
+    const timing = {
+      filePassMs: Math.round(filePassMs),
+      symbolWorkMs: Math.round(symbolWorkMs),
+      diagnosticWorkMs: Math.round(diagnosticWorkMs),
+      referencePassMs: Math.round(performance.now() - referencePassStart),
+    }
+    return { filesProcessed: filesToProcess.length, filesSkipped, filesCarried, symbolsAdded, diagnosticsAdded, symbolEdgesAdded, analyzersRecorded, errors, timing }
   }
 
   // code-spider-0pi
