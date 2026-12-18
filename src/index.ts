@@ -31,7 +31,7 @@ Commands:
                                        --evidence lifts the 5-row evidence cap
   children <node-ref> [--limit <n>] [--sort score|churn|loc|recent]
                                        List child nodes
-  related <node-ref> [--kind topology|symbols|docs|git|issues|flows|meaning] [--limit <n>]
+  related <node-ref> [--kind topology|symbols|docs|git|issues|flows|meaning|external] [--limit <n>]
                                        List related nodes, optionally by one signal
   flows [<node-ref>] [--limit <n>]     List detected flows
   find "<query>" [--limit <n>]         Semantic search over embedded units

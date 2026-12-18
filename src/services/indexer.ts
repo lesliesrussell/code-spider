@@ -10,6 +10,7 @@ import { loadDefaultAnalyzerRegistrySafe, registryExtensionLanguages } from '../
 import { MarkdownContextIndexer } from './markdown-context'
 // code-spider-89w
 import { scanUnitImports } from './import-edges'
+import { scanExternalCallers } from './external-callers'
 // code-spider-ab9
 import { tokensFromBytes } from './token-counter'
 // code-spider-0fy
@@ -31,6 +32,7 @@ export interface IndexResult {
   durationMs: number
   // code-spider-89w
   importEdgesAdded: number
+  externalCallerEdgesAdded: number
   beads?: {
     issuesAdded: number
     dependencyEdgesAdded: number
@@ -372,6 +374,23 @@ export class Indexer {
       importEdgesAdded++
     }
 
+    const externalCallers = await scanExternalCallers(repoRoot, [...fileNodeIds.keys()])
+    const insertExternalEdge = db.prepare(
+      `INSERT INTO edges (run_id, from_node_id, to_node_id, kind, weight, confidence)
+       VALUES (?,?,?,'external-import',1,?)`
+    )
+    let externalCallerEdgesAdded = 0
+    for (const { fromPath, toPath, confidence } of externalCallers) {
+      const to = fileNodeIds.get(toPath)
+      if (to === undefined) continue
+      const key = `external:${fromPath}`
+      insertNode.run(runId, 'external', key, basename(fromPath), fromPath, null, null)
+      const from = getNodeId.get(runId, 'external', key) as { id: number } | undefined
+      if (from === undefined) continue
+      insertExternalEdge.run(runId, from.id, to, confidence)
+      externalCallerEdgesAdded++
+    }
+
     // code-spider-sgm
     // 10.6. tested-by edges (subject -> test file). Import-derived links are
     // certain; the co-located sibling convention is a fallback at 0.8.
@@ -465,6 +484,7 @@ export class Indexer {
       },
       // code-spider-89w
       importEdgesAdded,
+      externalCallerEdgesAdded,
       markdown,
     }
   }

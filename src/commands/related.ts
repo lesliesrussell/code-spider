@@ -25,7 +25,7 @@ export default async function run(ctx: CliContext): Promise<void> {
   // code-spider-tn8
   // --kind filters results to one relationship signal.
   // code-spider-403: 'meaning' = embedding similarity (requires index --embed)
-  const RELATED_KINDS = ['topology', 'symbols', 'docs', 'git', 'issues', 'flows', 'meaning']
+  const RELATED_KINDS = ['topology', 'symbols', 'docs', 'git', 'issues', 'flows', 'meaning', 'external']
   const kindFlag = ctx.flags['kind']
   let kind: string | undefined
   if (kindFlag !== undefined) {
@@ -37,7 +37,7 @@ export default async function run(ctx: CliContext): Promise<void> {
     kind = kindFlag
   }
 
-  const allRelated = await new RelatedService(db, runId, ctx.repoRoot).getRelated(nodeRef, limit)
+  const allRelated = await new RelatedService(db, runId, ctx.repoRoot).getRelated(nodeRef, limit, kind === 'external')
   // code-spider-tn8
   const related = kind === undefined
     ? allRelated

@@ -149,7 +149,12 @@ export class RelatedService {
     this.nav = new Navigator(db, runId)
   }
 
-  async getRelated(nodeRef: string, limit = 10): Promise<RelatedResult[]> {
+  async getRelated(nodeRef: string, limit = 10, externalOnly = false): Promise<RelatedResult[]> {
+    const fromExternal = nodeRef.startsWith('external:')
+    if (fromExternal || externalOnly) {
+      const node = this.nav.getNode(nodeRef)
+      return node === null ? [] : this.getExternalRelationships(node.id, fromExternal, limit)
+    }
     if (nodeRef === 'repo:.') {
       return this.getRelatedForRepo(limit)
     }
@@ -552,10 +557,10 @@ export class RelatedService {
       }
     }
 
-    return [...results.values()]
+    return [...results.values(), ...this.getExternalRelationships(node.id, false, limit)]
       .map(result => {
         const resolved = this.nav.getNode(result.key)
-        const recency = resolved ? this.nav.getStats(resolved.id).recency : null
+        const recency = resolved && resolved.kind !== 'external' ? this.nav.getStats(resolved.id).recency : null
         const boost = freshnessBoost(recency)
         const uniqueSignals = [...new Set(result.signals)]
         const uniqueReasons = [...new Set(result.reasons)]
@@ -577,5 +582,29 @@ export class RelatedService {
         (a.path ?? a.label).localeCompare(b.path ?? b.label)
       )
       .slice(0, limit)
+  }
+
+  private getExternalRelationships(nodeId: number, fromExternal: boolean, limit: number): RelatedResult[] {
+    const from = fromExternal ? 'from_node_id' : 'to_node_id'
+    const to = fromExternal ? 'to_node_id' : 'from_node_id'
+    const rows = this.db.query<{
+      key: string; label: string; path: string | null; confidence: number
+    }, [number, number, number]>(
+      `SELECT other.key, other.label, other.path, edge.confidence
+       FROM edges edge JOIN nodes other ON other.id = edge.${to}
+       WHERE edge.run_id = ? AND edge.kind = 'external-import' AND edge.${from} = ?
+       ORDER BY edge.confidence DESC, other.path ASC LIMIT ?`
+    ).all(this.runId, nodeId, limit)
+
+    return rows.map(({ key, label, path, confidence }) => ({
+      key, label, path,
+      score: confidence,
+      recency: null,
+      signals: ['external'],
+      reasons: [
+        fromExternal ? 'Referenced by this external entrypoint' : 'Configured external entrypoint references this file',
+        ...(confidence < 1 ? ['Reference depends on runtime resolution'] : []),
+      ],
+    }))
   }
 }

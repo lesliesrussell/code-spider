@@ -4,7 +4,8 @@
 // specifiers without typechecking; we resolve relative specifiers against
 // the set of indexed units only — no filesystem probing, so the result is
 // purely a function of (file contents, unit list).
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve, isAbsolute, basename } from 'node:path'
+import { homedir } from 'node:os'
 import { debugLog } from '../utils/debug'
 
 export interface ImportRecord {
@@ -20,9 +21,14 @@ const LOADERS: Record<string, 'ts' | 'tsx' | 'js' | 'jsx'> = {
   '.tsx': 'tsx',
   '.js': 'js',
   '.jsx': 'jsx',
+  '.mts': 'ts',
+  '.cts': 'ts',
+  '.mjs': 'js',
+  '.cjs': 'js',
 }
 
-const RESOLUTION_SUFFIXES = ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
+const SOURCE_SUFFIXES = Object.keys(LOADERS)
+const RESOLUTION_SUFFIXES = ['', ...SOURCE_SUFFIXES, ...SOURCE_SUFFIXES.map(ext => `/index${ext}`)]
 
 const DYNAMIC_IMPORT_CONFIDENCE = 0.5
 
@@ -78,17 +84,12 @@ function scanTypeOnlyImports(source: string): string[] {
 // code-spider-e32
 const SHELL_EXTENSIONS = new Set(['.sh', '.bash', '.zsh'])
 
-function scanShellSpecifiers(source: string): string[] {
-  // Matches: optional leading whitespace, then 'source' or '.', then whitespace, then a path.
-  // ^\s* in /gm mode anchors to line start — '#' at line start prevents match.
-  const re = /^\s*(?:source|\.)\s+(['"]?)([^\s'"#]+)\1/gm
-  const specifiers: string[] = []
-  let match: RegExpExecArray | null
-  while ((match = re.exec(source)) !== null) {
-    const spec = match[2]
-    if (spec !== undefined) specifiers.push(spec)
-  }
-  return specifiers
+function scanShellSpecifiers(source: string): Array<{ path: string; quote: string }> {
+  const re = /^[ \t]*(?:source|\.)[ \t]+(?:'([^'\n]+)'|"([^"\n]+)"|([^\s'"#;&|()<>]+))(?=$|[\s;&|])/gm
+  return [...source.matchAll(re)].map(match => ({
+    path: (match[1] ?? match[2] ?? match[3])!,
+    quote: match[1] !== undefined ? "'" : match[2] !== undefined ? '"' : '',
+  }))
 }
 
 // code-spider-ty9
@@ -105,7 +106,7 @@ export async function scanFileSpecifiers(
   if (SHELL_EXTENSIONS.has(ext)) {
     try {
       const source = await Bun.file(join(repoRoot, relPath)).text()
-      return scanShellSpecifiers(source).map(path => ({ path, kind: 'import-statement' }))
+      return scanShellSpecifiers(source).map(({ path }) => ({ path, kind: 'import-statement' }))
     } catch (err) {
       debugLog('import-edges', `shell scan failed for ${relPath}`, err)
       return []
@@ -136,6 +137,40 @@ export async function scanFileSpecifiers(
     debugLog('import-edges', `scan failed for ${relPath}`, err)
     return []
   }
+}
+
+const SHELL_RC = /(?:^|\/)\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv|zlogin)$/
+const SHELL_SHEBANG = /^#![^\n]*\b(?:bash|sh|zsh|ksh)(?:\s|$)/
+
+// Scan configured files as text. Shell paths are literal, with only home
+// directory expansion, and never evaluated by a shell.
+export async function scanExternalSpecifiers(filePath: string): Promise<Array<{
+  candidates: string[]
+  confidence: number
+}>> {
+  const loader = loaderFor(filePath)
+  if (loader !== undefined) {
+    return (await scanFileSpecifiers(dirname(filePath), basename(filePath)))
+      .filter(imp => isAbsolute(imp.path) || imp.path.startsWith('./') || imp.path.startsWith('../'))
+      .map(imp => ({
+        candidates: RESOLUTION_SUFFIXES.map(suffix => resolve(dirname(filePath), imp.path) + suffix),
+        confidence: imp.kind === 'dynamic-import' ? DYNAMIC_IMPORT_CONFIDENCE : 1,
+      }))
+  }
+
+  const file = Bun.file(filePath)
+  const ext = filePath.slice(filePath.lastIndexOf('.'))
+  if (!SHELL_EXTENSIONS.has(ext) && !SHELL_RC.test(filePath) &&
+      !SHELL_SHEBANG.test(await file.slice(0, 256).text())) return []
+
+  return scanShellSpecifiers(await file.text()).flatMap(({ path, quote }) => {
+    const expanded = quote === '' && path.startsWith('~/') ? join(homedir(), path.slice(2))
+      : quote !== "'" ? path.replace(/^\$(?:HOME|\{HOME\})(?=\/)/, () => homedir()) : path
+    if (/[\x00$`\\*?\[\]{}]/.test(expanded)) return []
+    const absolute = isAbsolute(expanded)
+    if (!absolute && !expanded.startsWith('./') && !expanded.startsWith('../')) return []
+    return [{ candidates: [resolve(dirname(filePath), expanded)], confidence: absolute ? 1 : 0.5 }]
+  })
 }
 
 export async function scanUnitImports(repoRoot: string, unitPaths: string[]): Promise<ImportRecord[]> {

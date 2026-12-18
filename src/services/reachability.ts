@@ -39,15 +39,18 @@ export class ReachabilityAnalyzer {
       )
       .all(runId) as UnitRow[]
     const inScope = units.filter(u => u.language !== null && IMPORT_LANGUAGES.has(u.language))
+    const inScopeIds = new Set(inScope.map(unit => unit.id))
 
     const edges = db
       .query(
-        `SELECT from_node_id AS f, to_node_id AS t, confidence AS c
-         FROM edges WHERE run_id = ? AND kind = 'imports'`
+        `SELECT from_node_id AS f, to_node_id AS t, confidence AS c, kind
+         FROM edges WHERE run_id = ? AND kind IN ('imports', 'external-import')`
       )
-      .all(runId) as Array<{ f: number; t: number; c: number }>
+      .all(runId) as Array<{ f: number; t: number; c: number; kind: string }>
     const adjacency = new Map<number, Array<{ to: number; confidence: number }>>()
+    const externalRoots = new Set<number>()
     for (const e of edges) {
+      if (e.kind === 'external-import' && inScopeIds.has(e.t)) externalRoots.add(e.f)
       let list = adjacency.get(e.f)
       if (list === undefined) {
         list = []
@@ -66,7 +69,8 @@ export class ReachabilityAnalyzer {
 
     // No explicit entrypoints: reachability is undefined, not "everything is
     // dead". Degrade to zero findings.
-    if (roots.length === 0) {
+    const rootCount = roots.length + externalRoots.size
+    if (rootCount === 0) {
       return { findings: 0, roots: 0 }
     }
 
@@ -76,6 +80,7 @@ export class ReachabilityAnalyzer {
     const best = new Map<number, number>()
     const pending = new Map<number, number>()
     for (const root of [...roots, ...implicitRoots]) pending.set(root.id, 1)
+    for (const id of externalRoots) pending.set(id, 1)
     while (pending.size > 0) {
       let nodeId = -1
       let confidence = -1
@@ -124,6 +129,6 @@ export class ReachabilityAnalyzer {
       count++
     }
 
-    return { findings: count, roots: roots.length }
+    return { findings: count, roots: rootCount }
   }
 }

@@ -21,6 +21,9 @@ export default async function run(ctx: CliContext): Promise<void> {
     repoRoot: targetPath,
     dbPath,
   })
+  if (!ctx.json && result.externalCallerEdgesAdded > 0) {
+    console.log(`Found ${result.externalCallerEdgesAdded} external caller relationships`)
+  }
 
   // code-spider-oun code-spider-403
   const incremental = ctx.flags['incremental'] === true

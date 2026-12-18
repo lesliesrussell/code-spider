@@ -145,6 +145,9 @@ Extends `.code-spider/config.yaml` (no new config file):
 intelligence:
   entrypoints:
     - src/index.ts
+  external-entrypoints:
+    - "../dotfiles/**/*.sh"
+    - "~/.zshrc"
   cycles:
     enabled: true
   reachability:
@@ -166,6 +169,17 @@ intelligence:
 
 Suppressions are analyzable objects: expired or unmatched suppressions emit their own
 `stale-suppression` finding.
+
+`intelligence.external-entrypoints` accepts file paths and globs relative to
+the indexed repository, absolute paths, and paths beginning with `~/`. Run
+`index` to refresh external caller relationships. Code Spider reads matching
+files outside the repository for literal JS/TS import paths and shell `source`
+or `.` paths. Absolute shell paths can use `~/`, `$HOME/`, or `${HOME}/`
+with normal shell quoting. Relative shell paths are resolved from the caller's
+directory as a lower-confidence convention. Source files are never executed.
+External callers appear under `related <unit> --kind external`, and supported
+imports seed reachability. Only callers that reference an indexed file are
+recorded as external nodes.
 
 `intelligence scan --category quality` reports `large-file-without-functions`
 when a source file exceeds `intelligence.quality.min-loc` and analysis finds
