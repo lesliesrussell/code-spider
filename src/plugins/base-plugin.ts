@@ -169,6 +169,7 @@ export abstract class BaseRegistryPlugin implements LanguagePlugin {
             ctx.repoRoot,
             candidate.analyzer.command,
             false,
+            ctx.symbolSessions,
           )
           attempts.push({
             analyzerId: candidate.analyzer.id,

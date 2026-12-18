@@ -133,12 +133,12 @@ async function enrich(root: string, serverPath: string) {
   const indexResult = await new Indexer().run({ repoRoot: root, dbPath })
   const result = await new SemanticEnricher(
     new AnalyzerRunner({ registry: makeRegistry(serverPath), commandExists: () => true })
-  ).run({ repoRoot: root, runId: indexResult.runId, dbPath })
+  ).run({ repoRoot: root, runId: indexResult.runId, dbPath, jobs: 4 })
   return { dbPath, runId: indexResult.runId, result }
 }
 
-describe('pooled LSP reference sessions', () => {
-  test('many reference queries reuse one server process', async () => {
+describe('pooled LSP sessions', () => {
+  test('concurrent symbol extraction and reference queries each reuse one server', async () => {
     const root = makeRepo(6)
     const spawnLog = join(root, 'spawns.log')
     writeFileSync(spawnLog, '')
@@ -146,11 +146,9 @@ describe('pooled LSP reference sessions', () => {
 
     // 6 files x 1 symbol = 6 reference queries; edges land
     expect(result.symbolEdgesAdded).toBeGreaterThanOrEqual(6)
-    const referenceSpawns = readFileSync(spawnLog, 'utf8').trim().split('\n').filter(Boolean).length
-    // documentSymbol sessions during enrichment still spawn per file (out of
-    // scope); the REFERENCE pass must add exactly ONE more spawn, so total
-    // spawns = files (symbols) + 1, not files + queries.
-    expect(referenceSpawns).toBe(6 + 1)
+    const spawns = readFileSync(spawnLog, 'utf8').trim().split('\n').filter(Boolean).length
+    expect(result.symbolsAdded).toBe(6)
+    expect(spawns).toBe(2)
   })
 
   test('a crashed pooled session falls back per-call and enrichment completes', async () => {
@@ -163,10 +161,9 @@ describe('pooled LSP reference sessions', () => {
 
     expect(result.symbolEdgesAdded).toBeGreaterThanOrEqual(4)
     const spawns = readFileSync(spawnLog, 'utf8').trim().split('\n').filter(Boolean).length
-    // 4 documentSymbol spawns + 1 pooled (crashed) + fallbacks for the
-    // remaining ~2 queries: more than the pooled-only count, bounded above
-    // by per-query spawning.
-    expect(spawns).toBeGreaterThan(5)
-    expect(spawns).toBeLessThanOrEqual(4 + 1 + 2)
+    // One symbol server and one reference server initially, plus recovery
+    // after the reference server crashes.
+    expect(spawns).toBeGreaterThan(2)
+    expect(spawns).toBeLessThanOrEqual(4)
   })
 })

@@ -36,13 +36,14 @@ process.stdin.on('data', (chunk: Buffer) => {
   }
 
   if (buf.includes('"textDocument/documentSymbol"')) {
+    const id = Number(/"id":(\d+),"method":"textDocument\/documentSymbol"/.exec(buf)?.[1] ?? 2)
     buf = '' // don't re-trigger
     switch (mode) {
       case 'empty':
-        process.stdout.write(frame({ jsonrpc: '2.0', id: 2, result: [] }))
+        process.stdout.write(frame({ jsonrpc: '2.0', id, result: [] }))
         return
       case 'request-error':
-        process.stdout.write(frame({ jsonrpc: '2.0', id: 2, error: { code: -32603, message: 'Could not parse source' } }))
+        process.stdout.write(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Could not parse source' } }))
         return
       case 'malformed-json':
         writeThenExit(Buffer.concat([Buffer.from('Content-Length: 5\r\n\r\n', 'ascii'), Buffer.from('{oops', 'utf8')]))
@@ -60,7 +61,7 @@ process.stdin.on('data', (chunk: Buffer) => {
         const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } }
         process.stdout.write(frame({
           jsonrpc: '2.0',
-          id: 2,
+          id,
           result: [{ name: 'fakeSymbol', kind: 12, range, selectionRange: range }],
         }))
         return

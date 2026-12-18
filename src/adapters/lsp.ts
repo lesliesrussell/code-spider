@@ -465,8 +465,8 @@ function sendWorkspaceDidOpens(
 // pool and the caller falls back to the per-call path.
 const REQUEST_TIMEOUT_MS = 10_000
 
-class PooledReferenceSession {
-  private pending = new Map<number, (result: LspLocation[] | null) => void>()
+class PooledLspSession {
+  private pending = new Map<number, (response: { result?: unknown; error?: unknown } | null) => void>()
   private nextId = 100
   private openedUris = new Set<string>()
   private dead = false
@@ -476,7 +476,10 @@ class PooledReferenceSession {
     private languageId: string
   ) {}
 
-  static open(command: string[], repoRoot: string, languageId: string): Promise<PooledReferenceSession | null> {
+  static open(
+    command: string[], repoRoot: string, languageId: string,
+    capabilities: object = { textDocument: { references: { dynamicRegistration: false } } },
+  ): Promise<PooledLspSession | null> {
     return new Promise(resolve => {
       const [bin, ...args] = command
       if (bin === undefined) {
@@ -492,11 +495,12 @@ class PooledReferenceSession {
         resolve(null)
         return
       }
-      const session = new PooledReferenceSession(proc, languageId)
+      const session = new PooledLspSession(proc, languageId)
       let resolved = false
-      const settle = (value: PooledReferenceSession | null): void => {
+      const settle = (value: PooledLspSession | null): void => {
         if (resolved) return
         resolved = true
+        clearTimeout(initTimer)
         if (value === null) session.close()
         resolve(value)
       }
@@ -505,7 +509,7 @@ class PooledReferenceSession {
       const parser = new JsonRpcFrameParser()
       proc.stdout?.on('data', (chunk: Buffer) => {
         for (const parsed of parser.push(chunk)) {
-          const msg = parsed as { id?: number; result?: unknown }
+          const msg = parsed as { id?: number; result?: unknown; error?: unknown }
           if (!resolved && msg.id === 1 && msg.result !== undefined) {
             clearTimeout(initTimer)
             session.send({ jsonrpc: '2.0', method: 'initialized', params: {} })
@@ -532,7 +536,7 @@ class PooledReferenceSession {
         params: {
           processId: process.pid,
           rootUri: fileUri(repoRoot),
-          capabilities: { textDocument: { references: { dynamicRegistration: false } } },
+          capabilities,
           initializationOptions: {},
         },
       })
@@ -557,7 +561,16 @@ class PooledReferenceSession {
     }
   }
 
-  references(filePath: string, position: { line: number; character: number }): Promise<LspLocation[] | null> {
+  async references(filePath: string, position: { line: number; character: number }): Promise<LspLocation[] | null> {
+    const response = await this.request('textDocument/references', {
+      textDocument: { uri: fileUri(filePath) },
+      position,
+      context: { includeDeclaration: true },
+    })
+    return response === null ? null : Array.isArray(response.result) ? normalizeLocations(response.result) : []
+  }
+
+  request(method: string, params: object): Promise<{ result?: unknown; error?: unknown } | null> {
     if (this.dead) return Promise.resolve(null)
     const id = this.nextId++
     return new Promise(resolve => {
@@ -565,20 +578,11 @@ class PooledReferenceSession {
         this.pending.delete(id)
         resolve(null)
       }, REQUEST_TIMEOUT_MS)
-      this.pending.set(id, result => {
+      this.pending.set(id, response => {
         clearTimeout(timer)
-        resolve(result)
+        resolve(response)
       })
-      this.send({
-        jsonrpc: '2.0',
-        id,
-        method: 'textDocument/references',
-        params: {
-          textDocument: { uri: fileUri(filePath) },
-          position,
-          context: { includeDeclaration: true },
-        },
-      })
+      this.send({ jsonrpc: '2.0', id, method, params })
     })
   }
 
@@ -607,18 +611,49 @@ class PooledReferenceSession {
     }
   }
 
-  private dispatch(msg: { id?: number; result?: unknown }): void {
+  private dispatch(msg: { id?: number; result?: unknown; error?: unknown }): void {
     if (msg.id === undefined) return
     const resolver = this.pending.get(msg.id)
     if (resolver === undefined) return
     this.pending.delete(msg.id)
-    resolver(Array.isArray(msg.result) ? normalizeLocations(msg.result) : [])
+    resolver(msg)
   }
 
   private markDead(): void {
     this.dead = true
     for (const [, resolver] of this.pending) resolver(null)
     this.pending.clear()
+  }
+}
+
+// Owned by a single enrichment pass. Concurrent workers share startup and
+// close every server before reference resolution begins.
+export class LspSymbolSessionPool {
+  private readonly sessions = new Map<string, Promise<PooledLspSession | null>>()
+
+  async getSymbols(command: string[], repoRoot: string, languageId: string, filePath: string): Promise<LspSymbol[] | null> {
+    const key = JSON.stringify([command, repoRoot, languageId])
+    let connection = this.sessions.get(key)
+    if (connection === undefined) {
+      connection = PooledLspSession.open(command, repoRoot, languageId, {
+        textDocument: { documentSymbol: { hierarchicalDocumentSymbolSupport: true } },
+      })
+      this.sessions.set(key, connection)
+    }
+    const session = await connection
+    if (!session?.alive) return null
+
+    const text = readFileSync(filePath, 'utf8')
+    session.ensureOpen([{ path: filePath, text }])
+    const response = await session.request('textDocument/documentSymbol', { textDocument: { uri: fileUri(filePath) } })
+    if (response === null || response.error !== undefined ||
+        (response.result !== null && !Array.isArray(response.result))) return null
+    return applyInferredSelectionRanges(normalizeDocumentSymbolResult(response.result), text)
+  }
+
+  async close(): Promise<void> {
+    for (const session of await Promise.all(this.sessions.values())) session?.close()
+    this.sessions.clear()
   }
 }
 
@@ -635,7 +670,7 @@ function normalizeLocations(result: unknown[]): LspLocation[] {
 // Pool keyed by command + repoRoot — one server per language per repo.
 // 'failed' poisons a key so a server that cannot start is not respawned for
 // every query of a run.
-const referenceSessionPool = new Map<string, PooledReferenceSession | 'failed'>()
+const referenceSessionPool = new Map<string, PooledLspSession | 'failed'>()
 
 export function closeLspReferenceSessions(): void {
   for (const session of referenceSessionPool.values()) {
@@ -656,7 +691,7 @@ async function pooledLspReferences(
   let session = referenceSessionPool.get(key)
   if (session === 'failed') return null
   if (session === undefined || !session.alive) {
-    const opened = await PooledReferenceSession.open(command, repoRoot, languageId)
+    const opened = await PooledLspSession.open(command, repoRoot, languageId)
     if (opened === null) {
       referenceSessionPool.set(key, 'failed')
       return null
@@ -831,13 +866,15 @@ export class LspAdapter {
     repoRoot = process.cwd(),
     commandOverride?: string[],
     allowHeuristicFallback = false,
+    symbolSessions?: LspSymbolSessionPool,
   ): Promise<LspResult> {
     const langLower = language.toLowerCase()
     const selectedCommand = commandOverride
 
     if (selectedCommand !== undefined) {
       try {
-        const realSymbols = await tryRealLspDocumentSymbols(filePath, selectedCommand, langLower, repoRoot)
+        const realSymbols = await symbolSessions?.getSymbols(selectedCommand, repoRoot, langLower, filePath)
+          ?? await tryRealLspDocumentSymbols(filePath, selectedCommand, langLower, repoRoot)
         if (realSymbols !== null) {
           return { filePath, symbols: realSymbols, diagnostics: [] }
         }

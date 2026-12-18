@@ -55,18 +55,27 @@ jobs:
         run: |
           binary="$GITHUB_WORKSPACE/dist/code-spider"
           database="$REVIEW_DIR/index.db"
+          bun -e 'import { openDb } from "./src/db/init"; openDb(process.argv[1]!).close()' "$database"
           scan_snapshot() {
-            "$binary" index "$1" --db "$database" --semantic --max-files all --jobs 4 &&
+            "$binary" index "$1" --db "$database" --semantic --max-files all --jobs 2 &&
               "$binary" intelligence scan --repo "$1" --db "$database" --json > "$2"
           }
 
-          if ! (cd "$REVIEW_DIR/base" && bun install --frozen-lockfile --ignore-scripts) ||
-             ! scan_snapshot "$REVIEW_DIR/base" "$REVIEW_DIR/base-findings.json"; then
+          (
+            (cd "$REVIEW_DIR/base" && bun install --frozen-lockfile --ignore-scripts) &&
+              scan_snapshot "$REVIEW_DIR/base" "$REVIEW_DIR/base-findings.json"
+          ) > "$REVIEW_DIR/base-analysis.log" 2>&1 &
+          base_pid=$!
+          scan_snapshot "$GITHUB_WORKSPACE" "$REVIEW_DIR/head-findings.json" > "$REVIEW_DIR/head-analysis.log" 2>&1 &
+          head_pid=$!
+
+          if ! wait "$base_pid"; then
             echo 'Base analysis did not complete. The report will show available evidence.'
           fi
-          if ! scan_snapshot "$GITHUB_WORKSPACE" "$REVIEW_DIR/head-findings.json"; then
+          if ! wait "$head_pid"; then
             echo 'Head analysis did not complete. The report will show available evidence.'
           fi
+          cat "$REVIEW_DIR/base-analysis.log" "$REVIEW_DIR/head-analysis.log"
 
       - name: Publish advisory review summary
         if: always()

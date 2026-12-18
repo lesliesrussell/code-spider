@@ -1,3 +1,4 @@
+import type { LspSymbolSessionPool } from './adapters/lsp'
 import type { AnalyzerCapability, AnalyzerKind } from './analyzer-registry'
 
 export const LANGUAGE_PLUGIN_CAPABILITIES = [
@@ -85,6 +86,7 @@ export interface PluginDetectionResult {
 }
 
 export interface PluginContext {
+  symbolSessions?: LspSymbolSessionPool
   repoRoot: string
   filePath: string
   languageId: string
