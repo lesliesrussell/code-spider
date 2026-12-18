@@ -9,6 +9,10 @@ spawn per question. Tools mirror the read commands: `overview`, `zones`,
 `intelligence_scan`, `doctor`. `refs`/`defs` accept `indexedOnly` for
 millisecond answers from `symbol_edges` instead of live LSP.
 
+Pass `withStatus: true` to `atoms` to include the index run and symbol analysis
+outcome with the atom list. `show` includes the outcome with `semantic: true`.
+For CLI JSON, use `atoms --json --with-status` or `show --json --semantic`.
+
 ## Install
 
 ```bash

@@ -152,6 +152,7 @@ export abstract class BaseRegistryPlugin implements LanguagePlugin {
     if (language === undefined) return this.unsupported('symbols')
 
     const attempts: PluginExecutionAttempt[] = []
+    let empty = false
     for (const candidate of this.getCandidates(ctx.repoRoot, language.id, 'symbols')) {
       const bin = candidate.analyzer.command[0] ?? ''
       if (this.commandRequiredFor(candidate.analyzer) && !this.commandExists(bin)) {
@@ -172,21 +173,24 @@ export abstract class BaseRegistryPlugin implements LanguagePlugin {
           attempts.push({
             analyzerId: candidate.analyzer.id,
             analyzerKind: 'lsp',
-            status: result.symbols.length > 0 ? 'success' : 'no_result',
+            status: result.error ? 'error' : result.symbols.length > 0 ? 'success' : 'no_result',
             durationMs: Date.now() - started,
             errorMessage: result.error,
             metadata: { symbolCount: result.symbols.length, kind: candidate.analyzer.kind },
           })
           if (result.symbols.length > 0) {
-            return { items: result.symbols, pluginId: this.id, mode: 'lsp', attempts, error: result.error }
+            return { items: result.symbols, pluginId: this.id, mode: 'lsp', attempts, error: result.error, symbolAnalysisStatus: 'parsed' }
           }
+          if (!result.error) empty = true
           continue
         }
 
         if (this.supportsHeuristicSymbols && candidate.analyzer.kind === 'heuristic') {
           // code-spider-z3j: pass the language so the extractor uses the
           // matching pattern set (C/C++ vs the generic TS/JS-shaped default).
-          const symbols = heuristicSymbols(readFileSync(ctx.filePath, 'utf8'), ctx.languageId)
+          const source = readFileSync(ctx.filePath, 'utf8')
+          const symbols = heuristicSymbols(source, ctx.languageId)
+          if (source.trim().length === 0) empty = true
           attempts.push({
             analyzerId: candidate.analyzer.id,
             analyzerKind: 'heuristic',
@@ -195,7 +199,7 @@ export abstract class BaseRegistryPlugin implements LanguagePlugin {
             metadata: { symbolCount: symbols.length, kind: candidate.analyzer.kind, mode: 'heuristic' },
           })
           if (symbols.length > 0) {
-            return { items: symbols, pluginId: this.id, mode: 'heuristic', attempts }
+            return { items: symbols, pluginId: this.id, mode: 'heuristic', attempts, symbolAnalysisStatus: 'heuristic' }
           }
           continue
         }
@@ -207,7 +211,16 @@ export abstract class BaseRegistryPlugin implements LanguagePlugin {
     }
 
     // code-spider-7be
-    return { items: [], pluginId: this.id, attempts, error: `no-symbols: ${ctx.filePath}`, errorKind: 'no-symbols' }
+    const failure = attempts.find(attempt => attempt.status === 'error')
+    if (!empty && failure) {
+      return {
+        items: [], pluginId: this.id, attempts, symbolAnalysisStatus: 'failed',
+        error: failure.errorMessage ?? `Symbol analysis failed for ${ctx.filePath}`,
+      }
+    }
+    const symbolAnalysisStatus = empty ? 'empty'
+      : attempts.some(attempt => attempt.status === 'no_result') ? 'uncertain' : 'unavailable'
+    return { items: [], pluginId: this.id, attempts, error: `no-symbols: ${ctx.filePath}`, errorKind: 'no-symbols', symbolAnalysisStatus }
   }
 
   async getDiagnostics(ctx: PluginContext): Promise<PluginResult<PluginDiagnostic>> {

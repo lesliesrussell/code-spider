@@ -2,7 +2,7 @@ import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import { Navigator } from '../services/navigator'
 // code-spider-u97
-import { SemanticQueryService } from '../services/semantic-query'
+import { describeSymbolAnalysis, SemanticQueryService } from '../services/semantic-query'
 // code-spider-ab9
 import { recordIngestedNodes } from '../services/token-ledger'
 
@@ -46,9 +46,9 @@ export default async function run(ctx: CliContext): Promise<void> {
   recordIngestedNodes(db, runId, [node.key, ...children.map(c => c.key)])
   const evidence = nav.getEvidence(node.id, showAllEvidence ? 100 : 5)
   // code-spider-u97
-  const atoms = includeSemantic && node.kind === 'unit'
-    ? new SemanticQueryService(db, runId).findAtoms(nodeRef)
-    : null
+  const semanticQuery = includeSemantic && node.kind === 'unit' ? new SemanticQueryService(db, runId) : null
+  const atoms = semanticQuery?.findAtoms(nodeRef) ?? null
+  const symbolAnalysis = semanticQuery?.getSymbolAnalysis(node.id) ?? null
   const gitContext = nav.getGitContext(node.id, 3)
   const markdownContext = nav.getMarkdownContext(node.id, 5)
   const beadsContext = nav.getBeadsContext(node.id, 5)
@@ -67,7 +67,7 @@ export default async function run(ctx: CliContext): Promise<void> {
       markdownContext,
       beadsContext,
       // code-spider-u97
-      ...(atoms !== null ? { atoms } : {}),
+      ...(atoms !== null ? { atoms, symbolAnalysis } : {}),
     }, null, 2))
     return
   }
@@ -111,6 +111,7 @@ export default async function run(ctx: CliContext): Promise<void> {
   // code-spider-u97
   if (atoms !== null) {
     console.log(`Atoms (${atoms.length})`)
+    if (symbolAnalysis !== null) console.log(`  ${describeSymbolAnalysis(symbolAnalysis)}`)
     for (const atom of atoms.slice(0, 30)) {
       const line = atom.anchorLine !== null ? atom.anchorLine + 1 : '?'
       const container = atom.containerName ? `  in ${atom.containerName}` : ''

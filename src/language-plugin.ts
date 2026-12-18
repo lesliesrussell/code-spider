@@ -99,7 +99,10 @@ export interface ReferencesQuery extends PluginContext {
   position: PluginPosition
 }
 
+export type SymbolAnalysisStatus = 'parsed' | 'empty' | 'heuristic' | 'uncertain' | 'failed' | 'unavailable'
+
 export interface PluginResult<T> {
+  symbolAnalysisStatus?: SymbolAnalysisStatus
   items: T[]
   degraded?: boolean
   degradationReason?: string

@@ -39,7 +39,7 @@ Commands:
   prune [--keep <n>] [--dry-run]       Delete stale runs, reclaim db space (default keep: 3)
   mcp [install]                        Run as an MCP stdio server; install writes project .mcp.json
   defs <symbol> [--indexed-only]       Find definitions (--indexed-only: no LSP)
-  atoms <unit-ref>                     List atoms in a unit
+  atoms <unit-ref> [--with-status]     List atoms in a unit; --with-status adds analysis status to JSON
   investigate                          List investigations
   investigate start "<question>"       Start an investigation
   investigate add <inv-id> <node-ref>  Add a node to an investigation

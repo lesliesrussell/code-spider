@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { openDb } from '../db/init'
 import { AnalyzerRunner } from './analyzer-runner'
+import type { SymbolAnalysisStatus } from '../language-plugin'
 // code-spider-0pa
 import { closeLspReferenceSessions } from '../adapters/lsp'
 // code-spider-bik
@@ -71,16 +72,18 @@ export class SemanticEnricher {
 
     // code-spider-oun
     // Previous run's units keyed by path, for unchanged-file carry-forward.
-    const previousUnits = new Map<string, { id: number; metadata_json: string | null }>()
+    const previousUnits = new Map<string, { id: number; metadata_json: string | null; status: SymbolAnalysisStatus; detail: string | null }>()
     if (opts.incremental === true) {
       const prevRun = db.query<{ id: number }, [string, number]>(
         `SELECT id FROM runs WHERE repo_root=? AND completed_at IS NOT NULL AND id<? ORDER BY id DESC LIMIT 1`
       ).get(repoRoot, runId)
       if (prevRun !== null && prevRun !== undefined) {
-        for (const row of db.query<{ id: number; path: string; metadata_json: string | null }, [number]>(
-          `SELECT id, path, metadata_json FROM nodes WHERE run_id=? AND kind='unit'`
+        for (const row of db.query<{ id: number; path: string; metadata_json: string | null; status: SymbolAnalysisStatus; detail: string | null }, [number]>(
+          `SELECT n.id, n.path, n.metadata_json, a.status, a.detail FROM nodes n
+           JOIN symbol_analysis a ON a.node_id = n.id
+           WHERE n.run_id=? AND n.kind='unit' AND a.status NOT IN ('failed', 'unavailable')`
         ).all(prevRun.id)) {
-          previousUnits.set(row.path, { id: row.id, metadata_json: row.metadata_json })
+          previousUnits.set(row.path, row)
         }
       } else {
         debugLog('semantic-enricher', 'incremental requested but no previous completed run — full enrichment')
@@ -132,6 +135,10 @@ export class SemanticEnricher {
        FROM diagnostics WHERE run_id != ? AND node_id = ?`
     )
 
+    const saveSymbolAnalysis = db.prepare(
+      'INSERT OR REPLACE INTO symbol_analysis (node_id, status, detail) VALUES (?, ?, ?)'
+    )
+
     for (const node of filesToProcess) {
       if (node.path === null || node.language === null) continue
       const fullPath = join(repoRoot, node.path)
@@ -151,10 +158,12 @@ export class SemanticEnricher {
         const diagnosticCopy = copyDiagnostics.run(runId, node.id, runId, previous.id)
         symbolsAdded += Number(symbolCopy.changes)
         diagnosticsAdded += Number(diagnosticCopy.changes)
+        saveSymbolAnalysis.run(node.id, previous.status, previous.detail)
         filesCarried++
         continue
       }
 
+      let symbolsRecorded = false
       try {
         const symbolResult = await this.runner.executeSymbols({
           db,
@@ -197,6 +206,13 @@ export class SemanticEnricher {
           symbolsAdded++
         }
 
+        const status = symbolResult.symbolAnalysisStatus ?? (
+          symbolResult.symbols.length > 0 ? 'parsed' : symbolResult.errorKind === 'no-symbols'
+            ? 'uncertain' : 'failed'
+        )
+        saveSymbolAnalysis.run(node.id, status, status === 'failed' ? symbolResult.error ?? null : null)
+        symbolsRecorded = true
+
         const diagnosticsResult = await this.runner.executeDiagnostics({
           db,
           runId,
@@ -206,6 +222,9 @@ export class SemanticEnricher {
           language: node.language,
           target: node.path,
         })
+        if (status === 'empty' && diagnosticsResult.diagnostics.some(diag => diag.severity === 1)) {
+          saveSymbolAnalysis.run(node.id, 'uncertain', 'Symbol extraction returned no symbols and diagnostics reported errors')
+        }
         if (diagnosticsResult.error !== undefined && diagnosticsResult.diagnostics.length === 0) {
           insertEvidence.run(runId, node.id, null, 'lsp', node.path, null, diagnosticsResult.error, 0)
         }
@@ -232,6 +251,7 @@ export class SemanticEnricher {
         errors++
         const msg = err instanceof Error ? err.message : String(err)
         try {
+          if (!symbolsRecorded) saveSymbolAnalysis.run(node.id, 'failed', msg)
           insertEvidence.run(runId, node.id, null, 'lsp', node.path, null, msg, 0)
         } catch (evidenceErr) {
           // code-spider-bik

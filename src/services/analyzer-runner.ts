@@ -8,9 +8,10 @@ import { loadDefaultAnalyzerRegistrySafe } from '../analyzer-registry-loader'
 import type { AnalyzerCapability, AnalyzerRegistryDocument } from '../analyzer-registry'
 import { LspAdapter, type LspDiagnostic, type LspLocation, type LspSymbol } from '../adapters/lsp'
 import { BuiltinLanguagePluginRegistry } from '../language-plugin-registry'
-import type { LanguagePlugin, PluginAnalyzerDescriptor, PluginExecutionAttempt } from '../language-plugin'
+import type { LanguagePlugin, PluginAnalyzerDescriptor, PluginExecutionAttempt, SymbolAnalysisStatus } from '../language-plugin'
 
 export interface RunnerSymbolResult {
+  symbolAnalysisStatus?: SymbolAnalysisStatus
   analyzerId: number | null
   symbols: LspSymbol[]
   mode?: 'lsp' | 'heuristic'
@@ -132,11 +133,11 @@ export class AnalyzerRunner {
   async executeSymbols(args: RunnerArgsBase): Promise<RunnerSymbolResult> {
     const languageId = this.plugins.normalizeLanguageId(args.language)
     if (languageId === undefined) {
-      return { analyzerId: null, symbols: [], error: `unsupported-language: ${args.language}` }
+      return { analyzerId: null, symbols: [], symbolAnalysisStatus: 'unavailable', error: `unsupported-language: ${args.language}` }
     }
 
     const plugin = this.plugins.getByLanguage(languageId)
-    if (plugin === undefined) return { analyzerId: null, symbols: [], error: `no-plugin: ${languageId}` }
+    if (plugin === undefined) return { analyzerId: null, symbols: [], symbolAnalysisStatus: 'unavailable', error: `no-plugin: ${languageId}` }
     return this.executePluginSymbols(args, languageId, plugin)
   }
 
@@ -204,6 +205,7 @@ export class AnalyzerRunner {
     return {
       analyzerId,
       symbols: result.items as LspSymbol[],
+      symbolAnalysisStatus: result.symbolAnalysisStatus,
       mode: result.mode === 'heuristic' ? 'heuristic' : (result.mode === 'lsp' ? 'lsp' : undefined),
       error: result.error,
       // code-spider-7be

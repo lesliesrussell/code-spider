@@ -2,6 +2,26 @@ import type { Database } from 'bun:sqlite'
 // code-spider-bik
 import { debugLog } from '../utils/debug'
 
+import type { SymbolAnalysisStatus } from '../language-plugin'
+
+export interface SymbolAnalysis {
+  status: SymbolAnalysisStatus | 'not-recorded'
+  detail: string | null
+}
+
+export function describeSymbolAnalysis(analysis: SymbolAnalysis): string {
+  const descriptions: Record<SymbolAnalysis['status'], string> = {
+    parsed: 'Language server returned symbols',
+    empty: 'Analysis completed with no symbols',
+    heuristic: 'Symbols extracted by heuristics',
+    uncertain: 'No symbols found; parsing may be incomplete',
+    failed: 'Symbol analysis failed',
+    unavailable: 'No symbol analyzer was available',
+    'not-recorded': 'Symbol analysis status was not recorded for this run',
+  }
+  return analysis.detail === null ? descriptions[analysis.status] : `${descriptions[analysis.status]} (${analysis.detail})`
+}
+
 export interface DefinitionMatch {
   symbolId: number
   nodeId: number
@@ -130,6 +150,12 @@ function definitionQuerySql(caseSensitive: boolean): string {
 
 export class SemanticQueryService {
   constructor(private readonly db: Database, private readonly runId: number) {}
+
+  getSymbolAnalysis(nodeId: number): SymbolAnalysis {
+    return this.db.query<SymbolAnalysis, [number, number]>(
+      'SELECT a.status, a.detail FROM symbol_analysis a JOIN nodes n ON n.id = a.node_id WHERE n.run_id = ? AND n.id = ?'
+    ).get(this.runId, nodeId) ?? { status: 'not-recorded', detail: null }
+  }
 
   findDefinitions(symbolQuery: string): DefinitionMatch[] {
     const rows = this.db.query<DefinitionRow, [number, string]>(

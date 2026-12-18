@@ -3,6 +3,8 @@
 // Fake LSP server for e2e tests. Speaks just enough JSON-RPC to answer the
 // initialize handshake, then misbehaves according to the mode in argv[2]:
 //   happy          — well-formed documentSymbol response (positive control)
+//   empty          — successful documentSymbol response with no symbols
+//   request-error  — JSON-RPC error for the documentSymbol request
 //   malformed-json — frame whose body is not valid JSON, then exits
 //   garbage        — raw non-LSP bytes, then exits
 //   truncated      — header promising more bytes than ever arrive, then exits
@@ -36,6 +38,12 @@ process.stdin.on('data', (chunk: Buffer) => {
   if (buf.includes('"textDocument/documentSymbol"')) {
     buf = '' // don't re-trigger
     switch (mode) {
+      case 'empty':
+        process.stdout.write(frame({ jsonrpc: '2.0', id: 2, result: [] }))
+        return
+      case 'request-error':
+        process.stdout.write(frame({ jsonrpc: '2.0', id: 2, error: { code: -32603, message: 'Could not parse source' } }))
+        return
       case 'malformed-json':
         writeThenExit(Buffer.concat([Buffer.from('Content-Length: 5\r\n\r\n', 'ascii'), Buffer.from('{oops', 'utf8')]))
         return

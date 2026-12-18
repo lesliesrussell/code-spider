@@ -1,12 +1,13 @@
 // code-spider-oun
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { AnalyzerRegistryDocument } from '../analyzer-registry'
 import { AnalyzerRunner } from './analyzer-runner'
 import { SemanticEnricher } from './semantic-enricher'
 import { Indexer } from './indexer'
+import { runCommand } from '../mcp/run-command'
 
 const tempDirs: string[] = []
 
@@ -45,6 +46,38 @@ function makeEnricher(): SemanticEnricher {
 }
 
 describe('SemanticEnricher incremental', () => {
+  test('reports empty symbol results and failed requests even when an older run has symbols', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'code-spider-symbol-analysis-'))
+    tempDirs.push(repoRoot)
+    const dbPath = join(repoRoot, '.code-spider', 'index.db')
+    writeFileSync(join(repoRoot, 'sample.ts'), '// no declarations\n')
+    const indexer = new Indexer()
+    const fixture = resolve('src/adapters/fixtures/fake-lsp-server.ts')
+    for (const [mode, status] of [
+      ['happy', 'parsed'], ['empty', 'empty'], ['request-error', 'failed'],
+    ] as const) {
+      const registry: AnalyzerRegistryDocument = {
+        ...HEURISTIC_REGISTRY,
+        languages: [{
+          ...HEURISTIC_REGISTRY.languages[0]!,
+          analyzers: [{
+            id: 'fixture-lsp', kind: 'lsp', tool: 'bun', command: [process.execPath, fixture, mode],
+            capabilities: ['symbols'], priority: 100,
+          }],
+        }],
+      }
+      const { runId } = await indexer.run({ repoRoot, dbPath })
+      await new SemanticEnricher(new AnalyzerRunner({ registry, commandExists: () => true }))
+        .run({ repoRoot, runId, dbPath })
+      const output = JSON.parse(await runCommand({
+        command: 'atoms', args: ['unit:sample.ts'], flags: { 'with-status': true }, repoRoot, dbPath,
+      }))
+      expect(output.indexRun.id).toBe(runId)
+      expect(output.symbolAnalysis.status).toBe(status)
+      expect(output.atoms).toHaveLength(status === 'parsed' ? 1 : 0)
+    }
+  })
+
   test('carries unchanged files forward and re-analyzes changed ones', async () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'code-spider-enricher-inc-'))
     tempDirs.push(repoRoot)

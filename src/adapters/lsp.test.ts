@@ -207,14 +207,14 @@ describe('LSP session against a misbehaving server (e2e)', () => {
   })
 
   for (const mode of ['malformed-json', 'garbage', 'truncated', 'silent']) {
-    test(`${mode} server degrades to no-symbols without hanging or leaking`, async () => {
+    test(`${mode} server reports a symbol request failure without hanging or leaking`, async () => {
       const { repoRoot, filePath } = makeTargetFile()
       const procsBefore = liveLspProcessCount()
       const started = Date.now()
       try {
         const result = await new LspAdapter().getSymbols(filePath, 'typescript', repoRoot, ['bun', fakeServer, mode])
         expect(result.symbols).toEqual([])
-        expect(result.error).toBe('no-symbols')
+        expect(result.error).toBe('symbol-request-failed')
         // The server exits on its own in every mode — well under the 10s timeout.
         expect(Date.now() - started).toBeLessThan(8000)
         // Give close events a beat to deregister, then assert no leaks.

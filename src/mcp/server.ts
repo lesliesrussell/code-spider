@@ -60,8 +60,9 @@ const TOOLS: ToolSpec[] = [
     name: 'show',
     command: 'show',
     description: 'Show one node with stats, git context, docs context, tracked issues, and evidence.',
-    schema: { ref: z.string().describe(nodeRefDescription) },
+    schema: { ref: z.string().describe(nodeRefDescription), semantic: z.boolean().optional() },
     args: input => [str(input['ref'])],
+    flags: input => optionalFlags(input, ['semantic']),
   },
   {
     name: 'children',
@@ -123,8 +124,12 @@ const TOOLS: ToolSpec[] = [
     name: 'atoms',
     command: 'atoms',
     description: 'Symbols (functions, classes, constants) defined inside a unit.',
-    schema: { ref: z.string().describe('Unit reference, e.g. unit:src/index.ts') },
+    schema: {
+      ref: z.string().describe('Unit reference, e.g. unit:src/index.ts'),
+      withStatus: z.boolean().optional().describe('Include the symbol analysis outcome and index run'),
+    },
     args: input => [str(input['ref'])],
+    flags: input => input['withStatus'] === true ? { 'with-status': true } : {} as Record<string, string | boolean>,
   },
   {
     name: 'intelligence_scan',

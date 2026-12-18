@@ -312,7 +312,7 @@ interface LspSessionOptions<T> {
   readTargetFile?: boolean
   onInitialized: (ctx: LspSessionContext<T>) => void
   onMessage: (
-    msg: { id?: number; result?: unknown; method?: string; params?: unknown },
+    msg: { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown },
     ctx: LspSessionContext<T>,
   ) => void
   onClose?: (initialized: boolean) => T | null
@@ -402,7 +402,7 @@ function runLspSession<T>(opts: LspSessionOptions<T>): Promise<T | null> {
     const parser = new JsonRpcFrameParser()
     proc.stdout?.on('data', (chunk: Buffer) => {
       for (const parsed of parser.push(chunk)) {
-        const msg = parsed as { id?: number; result?: unknown; method?: string; params?: unknown }
+        const msg = parsed as { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown }
         if (!initialized && msg.id === 1 && msg.result !== undefined) {
           initialized = true
           send({ jsonrpc: '2.0', method: 'initialized', params: {} })
@@ -677,7 +677,7 @@ async function tryRealLspDocumentSymbols(
 ): Promise<LspSymbol[] | null> {
   // code-spider-zex
   const uri = fileUri(filePath)
-  return runLspSession<LspSymbol[]>({
+  return runLspSession<LspSymbol[] | null>({
     command,
     filePath,
     repoRoot,
@@ -692,7 +692,11 @@ async function tryRealLspDocumentSymbols(
     },
     onMessage: (msg, { finish, targetText }) => {
       if (msg.id === 2) {
-        finish(applyInferredSelectionRanges(normalizeDocumentSymbolResult(msg.result), targetText))
+        if (msg.error !== undefined || (msg.result !== null && !Array.isArray(msg.result))) {
+          finish(null)
+        } else {
+          finish(applyInferredSelectionRanges(normalizeDocumentSymbolResult(msg.result), targetText))
+        }
       }
     },
   })
@@ -834,7 +838,7 @@ export class LspAdapter {
     if (selectedCommand !== undefined) {
       try {
         const realSymbols = await tryRealLspDocumentSymbols(filePath, selectedCommand, langLower, repoRoot)
-        if (realSymbols !== null && realSymbols.length > 0) {
+        if (realSymbols !== null) {
           return { filePath, symbols: realSymbols, diagnostics: [] }
         }
       } catch (err) {
@@ -848,7 +852,7 @@ export class LspAdapter {
       return { filePath, symbols: [], diagnostics: [], error: 'heuristic-mode' }
     }
 
-    return { filePath, symbols: [], diagnostics: [], error: 'no-symbols' }
+    return { filePath, symbols: [], diagnostics: [], error: 'symbol-request-failed' }
   }
 
   async getReferences(

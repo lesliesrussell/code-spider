@@ -22,6 +22,11 @@ export const SCHEMA: string[] = [
   metadata_json TEXT,
   UNIQUE(run_id, kind, key)
 )`,
+  `CREATE TABLE IF NOT EXISTS symbol_analysis (
+  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  detail TEXT
+)`,
   // code-spider-0ok: confidence < 1 marks uncertain edges (dynamic imports,
   // convention wiring) so reachability can propagate doubt instead of lying.
   `CREATE TABLE IF NOT EXISTS edges (

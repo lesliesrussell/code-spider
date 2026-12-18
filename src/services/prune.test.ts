@@ -48,6 +48,7 @@ describe('pruneRuns', () => {
     const repoRoot = makeTempRepo('code-spider-prune-basic')
     const db = makeDb(repoRoot)
     for (let i = 1; i <= 5; i++) seedRun(db, i, repoRoot)
+    db.query("INSERT INTO symbol_analysis (node_id, status) VALUES (100, 'failed'), (500, 'empty')").run()
 
     const result = pruneRuns({ db, repoRoot, keep: 2 })
 
@@ -57,6 +58,7 @@ describe('pruneRuns', () => {
       'SELECT COUNT(*) AS c FROM nodes WHERE run_id IN (1,2,3)'
     ).get()
     expect(orphanNodes?.c).toBe(0)
+    expect(db.query('SELECT node_id FROM symbol_analysis').all()).toEqual([{ node_id: 500 }])
   })
 
   test('protects capability-fallback and investigation runs', () => {
