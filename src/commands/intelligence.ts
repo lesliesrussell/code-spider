@@ -26,6 +26,7 @@ import { ArchitectureAnalyzer, loadArchitectureOptions } from '../services/archi
 import { SymbolUnusedAnalyzer } from '../services/symbol-unused'
 // code-spider-zox
 import { CAuditAnalyzer } from '../services/c-audit'
+import { StructuralQualityAnalyzer } from '../services/structural-quality'
 // code-spider-773
 import { renderFindingsMarkdown } from '../services/findings-report'
 // code-spider-ab9
@@ -38,7 +39,7 @@ const INTEL_USAGE = `code-spider intelligence <subcommand>
 Subcommands:
   scan [--category <c>] [--format table|json|md|sarif]
                           Run all intelligence analyzers and list findings
-                          (categories: reachability|cycles|duplication|hotspots|architecture|correctness)
+                          (categories: reachability|cycles|duplication|hotspots|architecture|correctness|quality)
   cycles                  Detect circular dependencies in the import graph
   unused                  Find files unreachable from configured entrypoints
   dupes                   Detect duplicated files and regions (strict token match)
@@ -46,7 +47,7 @@ Subcommands:
   arch                    Check declared layer and boundary rules
   explain <finding-id>    Show a finding with its supporting evidence`
 
-const CATEGORIES: FindingCategory[] = ['reachability', 'cycles', 'duplication', 'hotspots', 'architecture', 'suppressions', 'correctness']
+const CATEGORIES: FindingCategory[] = ['reachability', 'cycles', 'duplication', 'hotspots', 'architecture', 'suppressions', 'correctness', 'quality']
 
 // code-spider-q6b
 // Analyzers run fail-soft: one crashing records a warning and the rest of
@@ -112,6 +113,11 @@ const ANALYZERS: IntelAnalyzer[] = [
     name: 'c-audit',
     category: 'correctness',
     run: (db, runId) => void new CAuditAnalyzer().analyze(db, runId),
+  },
+  {
+    name: 'structural-quality',
+    category: 'quality',
+    run: (db, runId, repoRoot) => new StructuralQualityAnalyzer().analyze(db, runId, repoRoot),
   },
 ]
 

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import runIntelligence, { runAnalyzers } from './intelligence'
+import { Indexer } from '../services/indexer'
 // code-spider-5jl
 import { captureLogs, cleanupTempDirs, makeTempRepo } from '../test-helpers'
 
@@ -72,6 +73,43 @@ describe('intelligence cycles', () => {
     }
     const out = JSON.parse(logs.lines.join('\n')) as { summary: { byCategory: Record<string, number> } }
     expect(out.summary.byCategory['cycles']).toBe(1)
+  })
+})
+
+describe('intelligence quality', () => {
+  test('reports large source files without detected functions and respects the configured threshold', async () => {
+    const repoRoot = makeTempRepo('intel-quality')
+    const dbPath = join(repoRoot, '.code-spider', 'index.db')
+    writeFileSync(join(repoRoot, 'script.ts'), 'console.log(1)\n'.repeat(101))
+    writeFileSync(join(repoRoot, 'boundary.ts'), 'console.log(1)\n'.repeat(100))
+    writeFileSync(join(repoRoot, 'with-function.ts'), 'console.log(1)\n'.repeat(101) + 'function run() {}\n')
+    writeFileSync(join(repoRoot, 'with-arrow.ts'), 'console.log(1)\n'.repeat(101) + 'const run = () => 1\n')
+    writeFileSync(join(repoRoot, 'guide.md'), 'Documentation\n'.repeat(101))
+    const { runId } = await new Indexer().run({ repoRoot, dbPath })
+
+    const scan = async () => {
+      const logs = captureLogs()
+      try {
+        await runIntelligence({ repoRoot, dbPath, json: true, args: ['scan'], flags: { category: 'quality' } })
+        return JSON.parse(logs.lines.join('\n')).findings
+      } finally {
+        logs.restore()
+      }
+    }
+
+    expect(await scan()).toEqual([expect.objectContaining({
+      ruleId: 'large-file-without-functions', category: 'quality', confidence: 'low',
+      locations: [{ path: 'script.ts' }], metrics: { loc: 101, minLoc: 100 },
+    })])
+
+    writeFileSync(join(repoRoot, '.code-spider', 'config.yaml'), 'intelligence:\n  quality:\n    min-loc: 99\n')
+    const db = openDb(dbPath)
+    db.query(`INSERT INTO symbol_analysis (node_id, status)
+      SELECT id, 'failed' FROM nodes WHERE run_id = ? AND key = 'unit:script.ts'`).run(runId)
+    db.close()
+    expect(await scan()).toEqual([expect.objectContaining({
+      locations: [{ path: 'boundary.ts' }], metrics: { loc: 100, minLoc: 99 },
+    })])
   })
 })
 

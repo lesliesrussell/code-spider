@@ -154,6 +154,8 @@ intelligence:
     min-tokens: 40
   hotspots:
     weights: { complexity: 0.3, centrality: 0.2, churn: 0.2, duplication: 0.15, cycles: 0.15 }
+  quality:
+    min-loc: 100
   architecture:
     layers: [[app, domain, infra]]
     rules:
@@ -164,6 +166,11 @@ intelligence:
 
 Suppressions are analyzable objects: expired or unmatched suppressions emit their own
 `stale-suppression` finding.
+
+`intelligence scan --category quality` reports `large-file-without-functions`
+when a source file exceeds `intelligence.quality.min-loc` and analysis finds
+no function definitions. The rule uses indexed symbols and source heuristics
+where available. Findings carry low confidence and include the indexed LOC.
 
 ## CLI surface
 

@@ -51,7 +51,7 @@ Commands:
   export report <node-ref|inv-id> [--format md|json]
                                        Export a report
   intelligence scan [--category <c>]   Run intelligence analyzers, list findings
-                                       (reachability|cycles|duplication|hotspots|architecture)
+                                       (reachability|cycles|duplication|hotspots|architecture|correctness|quality)
   intelligence cycles                  Detect circular dependencies in the import graph
   intelligence unused                  Find files unreachable from configured entrypoints
   intelligence dupes                   Detect duplicated files and regions
