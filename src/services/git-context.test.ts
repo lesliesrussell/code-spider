@@ -25,6 +25,9 @@ function runGit(repoRoot: string, args: string, date?: string): void {
 describe('git contextual enrichment', () => {
   test('indexes recent commit rationale and co-change links', async () => {
     const repoRoot = makeTempRepo('code-spider-git-context')
+    const now = Date.now()
+    const dayMs = 24 * 60 * 60 * 1000
+    const daysAgo = (days: number): string => new Date(now - days * dayMs).toISOString()
     mkdirSync(join(repoRoot, 'src'), { recursive: true })
     writeFileSync(join(repoRoot, 'src', 'a.ts'), 'export const a = 1\n')
     writeFileSync(join(repoRoot, 'src', 'b.ts'), 'export const b = 1\n')
@@ -34,16 +37,16 @@ describe('git contextual enrichment', () => {
     runGit(repoRoot, 'config user.email "code-spider@example.com"')
 
     runGit(repoRoot, 'add .')
-    runGit(repoRoot, 'commit -m "initial import"', '2026-04-18T12:00:00Z')
+    runGit(repoRoot, 'commit -m "initial import"', daysAgo(3))
 
     writeFileSync(join(repoRoot, 'src', 'a.ts'), 'export const a = 2\nexport const shared = true\n')
     writeFileSync(join(repoRoot, 'src', 'b.ts'), 'export const b = 2\nexport const shared = true\n')
     runGit(repoRoot, 'add .')
-    runGit(repoRoot, 'commit -m "refactor shared runtime"', '2026-04-19T12:00:00Z')
+    runGit(repoRoot, 'commit -m "refactor shared runtime"', daysAgo(2))
 
     writeFileSync(join(repoRoot, 'src', 'a.ts'), 'export const a = 3\nexport const shared = true\n')
     runGit(repoRoot, 'add .')
-    runGit(repoRoot, 'commit -m "polish a module"', '2026-04-20T12:00:00Z')
+    runGit(repoRoot, 'commit -m "polish a module"', daysAgo(1))
 
     const dbPath = join(repoRoot, '.code-spider', 'index.db')
     const result = await new Indexer().run({ repoRoot, dbPath })
