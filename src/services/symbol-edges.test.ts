@@ -7,6 +7,7 @@ import { Indexer } from './indexer'
 import { SemanticEnricher } from './semantic-enricher'
 import { AnalyzerRunner } from './analyzer-runner'
 import { openDb } from '../db/init'
+import { runCommand } from '../mcp/run-command'
 import type { AnalyzerRegistryDocument } from '../analyzer-registry'
 
 const tempDirs: string[] = []
@@ -145,6 +146,17 @@ describe('symbol edge population', () => {
     expect(edges).toEqual([
       { fromKey: 'src/consumer.ts:consumeExample', toKey: 'src/service.ts:ExampleService', kind: 'references' },
     ])
+
+    for (const [source, target] of [
+      ['unit:src/service.ts', 'unit:src/consumer.ts'],
+      ['unit:src/consumer.ts', 'unit:src/service.ts'],
+    ] as const) {
+      const output = await runCommand({ command: 'related', args: [source], repoRoot, dbPath })
+      const related = JSON.parse(output) as Array<{ key: string; reasons: string[]; signals: string[] }>
+      const match = related.find(item => item.key === target)
+      expect(match?.signals).toContain('lsp-refs')
+      expect(match?.reasons).toContain('1 LSP symbol link involving ExampleService')
+    }
   })
 
   test('a fresh re-index produces the identical edge set', async () => {

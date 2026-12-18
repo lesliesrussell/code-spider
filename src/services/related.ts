@@ -48,6 +48,14 @@ interface CochangeRow {
   cochange_weight: number
 }
 
+interface ReferenceRow {
+  key: string
+  label: string
+  path: string | null
+  ref_count: number
+  sample_name: string
+}
+
 interface SharedIssueRow {
   node_id: number
   key: string
@@ -252,6 +260,53 @@ export class RelatedService {
         ],
         signals: ['symbols'],
       })
+    }
+
+    // Derive file relationships from stored symbol edges so existing runs
+    // can surface them immediately. Walk each direction via its own index.
+    const references = this.db.query<ReferenceRow, [number, number, number]>(
+      `WITH links AS (
+         SELECT target.node_id AS other_id, target.name AS target_name
+         FROM symbols seed
+         JOIN symbol_edges edge ON edge.from_symbol_id = seed.id AND edge.run_id = seed.run_id
+         JOIN symbols target ON target.id = edge.to_symbol_id
+         WHERE seed.node_id = ?1 AND seed.run_id = ?2 AND edge.kind = 'references'
+         UNION ALL
+         SELECT caller.node_id AS other_id, seed.name AS target_name
+         FROM symbols seed
+         JOIN symbol_edges edge ON edge.to_symbol_id = seed.id AND edge.run_id = seed.run_id
+         JOIN symbols caller ON caller.id = edge.from_symbol_id
+         WHERE seed.node_id = ?1 AND seed.run_id = ?2 AND edge.kind = 'references'
+       )
+       SELECT other.key, other.label, other.path, COUNT(*) AS ref_count,
+         MIN(links.target_name) AS sample_name
+       FROM links
+       JOIN nodes other ON other.id = links.other_id
+       WHERE other.id != ?1 AND other.run_id = ?2 AND other.kind = 'unit'
+       GROUP BY other.id
+       ORDER BY ref_count DESC, other.path ASC
+       LIMIT ?3`
+    ).all(node.id, this.runId, limit * 3)
+
+    for (const row of references) {
+      const noun = row.ref_count === 1 ? 'LSP symbol link' : 'LSP symbol links'
+      const reason = `${row.ref_count} ${noun} involving ${row.sample_name}`
+      const existing = results.get(row.key)
+      if (existing) {
+        existing.score += row.ref_count
+        existing.reasons.unshift(reason)
+        existing.signals.push('lsp-refs')
+      } else {
+        results.set(row.key, {
+          key: row.key,
+          label: row.label,
+          path: row.path,
+          score: row.ref_count,
+          recency: null,
+          reasons: [reason],
+          signals: ['lsp-refs'],
+        })
+      }
     }
 
     if (zoneName !== null) {
