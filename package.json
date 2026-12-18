@@ -12,6 +12,7 @@
   "author": "Leslie Russell",
   "files": [
     "config",
+    "scripts/build.ts",
     "src",
     "README.md"
   ],
@@ -28,7 +29,7 @@
     "typescript": "^5"
   },
   "scripts": {
-    "build": "bun build src/index.ts --compile --outfile dist/code-spider",
+    "build": "bun scripts/build.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
