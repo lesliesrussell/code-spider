@@ -5,6 +5,13 @@ import { FlowDetector } from './flow-detector'
 // code-spider-403
 import { EmbeddingService } from './embeddings'
 
+interface RelatedReferenceLocation {
+  symbol: string
+  path: string
+  line: number
+  column: number
+}
+
 export interface RelatedResult {
   key: string
   label: string
@@ -13,6 +20,7 @@ export interface RelatedResult {
   recency: number | null
   reasons: string[]
   signals: string[]
+  referenceLocations?: RelatedReferenceLocation[]
 }
 
 interface SymbolOverlapRow {
@@ -54,6 +62,7 @@ interface ReferenceRow {
   path: string | null
   ref_count: number
   sample_name: string
+  reference_details: string
 }
 
 interface SharedIssueRow {
@@ -266,20 +275,24 @@ export class RelatedService {
     // can surface them immediately. Walk each direction via its own index.
     const references = this.db.query<ReferenceRow, [number, number, number]>(
       `WITH links AS (
-         SELECT target.node_id AS other_id, target.name AS target_name
+         SELECT target.node_id AS other_id, target.name AS target_name, edge.metadata_json
          FROM symbols seed
          JOIN symbol_edges edge ON edge.from_symbol_id = seed.id AND edge.run_id = seed.run_id
          JOIN symbols target ON target.id = edge.to_symbol_id
          WHERE seed.node_id = ?1 AND seed.run_id = ?2 AND edge.kind = 'references'
          UNION ALL
-         SELECT caller.node_id AS other_id, seed.name AS target_name
+         SELECT caller.node_id AS other_id, seed.name AS target_name, edge.metadata_json
          FROM symbols seed
          JOIN symbol_edges edge ON edge.to_symbol_id = seed.id AND edge.run_id = seed.run_id
          JOIN symbols caller ON caller.id = edge.from_symbol_id
          WHERE seed.node_id = ?1 AND seed.run_id = ?2 AND edge.kind = 'references'
        )
        SELECT other.key, other.label, other.path, COUNT(*) AS ref_count,
-         MIN(links.target_name) AS sample_name
+         MIN(links.target_name) AS sample_name,
+         json_group_array(json_object(
+           'symbol', links.target_name,
+           'locations', json_extract(CASE WHEN json_valid(links.metadata_json) THEN links.metadata_json END, '$.locations')
+         )) AS reference_details
        FROM links
        JOIN nodes other ON other.id = links.other_id
        WHERE other.id != ?1 AND other.run_id = ?2 AND other.kind = 'unit'
@@ -291,11 +304,23 @@ export class RelatedService {
     for (const row of references) {
       const noun = row.ref_count === 1 ? 'LSP symbol link' : 'LSP symbol links'
       const reason = `${row.ref_count} ${noun} involving ${row.sample_name}`
+      const details = JSON.parse(row.reference_details) as Array<{
+        symbol: string
+        locations: Array<Omit<RelatedReferenceLocation, 'symbol'>> | null
+      }>
+      const locations = details.flatMap(({ symbol, locations }) =>
+        Array.isArray(locations) ? locations.map(location => ({ symbol, ...location })) : []
+      ).sort((a, b) =>
+        a.path.localeCompare(b.path) || a.line - b.line || a.column - b.column || a.symbol.localeCompare(b.symbol)
+      )
+      // Bound the response while keeping the full set in the index.
+      const referenceLocations = locations.slice(0, 5)
       const existing = results.get(row.key)
       if (existing) {
         existing.score += row.ref_count
         existing.reasons.unshift(reason)
         existing.signals.push('lsp-refs')
+        if (referenceLocations.length > 0) existing.referenceLocations = referenceLocations
       } else {
         results.set(row.key, {
           key: row.key,
@@ -305,6 +330,7 @@ export class RelatedService {
           recency: null,
           reasons: [reason],
           signals: ['lsp-refs'],
+          ...(referenceLocations.length > 0 ? { referenceLocations } : {}),
         })
       }
     }

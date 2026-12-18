@@ -82,6 +82,7 @@ process.stdin.on('data', chunk => {
         result = [
           { uri: base + '/service.ts', range: { start: { line: 0, character: 13 }, end: { line: 0, character: 27 } } },
           { uri: base + '/consumer.ts', range: { start: { line: 0, character: 9 }, end: { line: 0, character: 23 } } },
+          { uri: base + '/consumer.ts', range: { start: { line: 1, character: 12 }, end: { line: 1, character: 26 } } },
         ]
       }
       send({ jsonrpc: '2.0', id: msg.id, result })
@@ -144,8 +145,7 @@ describe('symbol edge population', () => {
       .all(indexResult.runId) as Array<{ fromKey: string; toKey: string; kind: string }>
     const query = new SemanticQueryService(db, indexResult.runId)
     const [definition] = query.findReferenceSeedDefinitions('ExampleService')
-    expect(query.getReferenceCoverage(definition!.symbolId)).toEqual({ status: 'completed', externalRefs: 1 })
-    db.close()
+    expect(query.getReferenceCoverage(definition!.symbolId)).toEqual({ status: 'completed', externalRefs: 2 })
 
     expect(edges).toEqual([
       { fromKey: 'src/consumer.ts:consumeExample', toKey: 'src/service.ts:ExampleService', kind: 'references' },
@@ -156,11 +156,29 @@ describe('symbol edge population', () => {
       ['unit:src/consumer.ts', 'unit:src/service.ts'],
     ] as const) {
       const output = await runCommand({ command: 'related', args: [source], repoRoot, dbPath })
-      const related = JSON.parse(output) as Array<{ key: string; reasons: string[]; signals: string[] }>
+      const related = JSON.parse(output) as Array<{
+        key: string
+        reasons: string[]
+        signals: string[]
+        referenceLocations?: Array<{ symbol: string; path: string; line: number; column: number }>
+      }>
       const match = related.find(item => item.key === target)
       expect(match?.signals).toContain('lsp-refs')
       expect(match?.reasons).toContain('1 LSP symbol link involving ExampleService')
+      expect(match?.referenceLocations).toEqual([
+        { symbol: 'ExampleService', path: 'src/consumer.ts', line: 0, column: 9 },
+        { symbol: 'ExampleService', path: 'src/consumer.ts', line: 1, column: 12 },
+      ])
     }
+
+    const text = await runCommand({ command: 'related', args: ['unit:src/service.ts'], repoRoot, dbPath, json: false })
+    expect(text).toContain('src/consumer.ts:2:13 · ExampleService')
+
+    db.query("UPDATE symbol_edges SET metadata_json = json_remove(metadata_json, '$.locations') WHERE run_id = ?").run(indexResult.runId)
+    db.close()
+    const legacy = await runCommand({ command: 'related', args: ['unit:src/service.ts'], repoRoot, dbPath })
+    expect(legacy).toContain('1 LSP symbol link involving ExampleService')
+    expect(legacy).not.toContain('referenceLocations')
   })
 
   test('a fresh re-index produces the identical edge set', async () => {

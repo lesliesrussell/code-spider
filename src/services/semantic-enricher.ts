@@ -349,7 +349,6 @@ export class SemanticEnricher {
     const updateRefCount = db.prepare(
       "UPDATE symbols SET metadata_json = json_set(metadata_json, '$.refQuery', json_object('externalRefs', ?)) WHERE id = ?"
     )
-    const seen = new Set<string>()
     let added = 0
     let queries = 0
 
@@ -375,6 +374,7 @@ export class SemanticEnricher {
           })
           // code-spider-9cg
           let externalRefs = 0
+          const usesByCaller = new Map<number, Map<string, { path: string; line: number; column: number }>>()
           for (const location of refs.locations) {
             // Locations come back absolute; the symbol table is keyed by
             // repo-relative paths.
@@ -387,7 +387,8 @@ export class SemanticEnricher {
               relPath === path &&
               location.range.start.line === position.line &&
               location.range.start.character === position.character
-            if (!isDeclaration) externalRefs++
+            if (isDeclaration) continue
+            externalRefs++
             const candidates = byPath.get(relPath) ?? []
             let enclosing: (SymbolRow & { range: Range | null }) | undefined
             for (const candidate of candidates) {
@@ -397,10 +398,16 @@ export class SemanticEnricher {
               }
             }
             if (enclosing === undefined || enclosing.id === target.id) continue
-            const key = `${enclosing.id}>${target.id}`
-            if (seen.has(key)) continue
-            seen.add(key)
-            insertEdge.run(runId, enclosing.id, target.id, 'references', JSON.stringify({ analyzer_id: refs.analyzerId }))
+            const { line, character: column } = location.range.start
+            const uses = usesByCaller.get(enclosing.id) ?? new Map()
+            uses.set(`${line}:${column}`, { path: relPath, line, column })
+            usesByCaller.set(enclosing.id, uses)
+          }
+          for (const [callerId, uses] of usesByCaller) {
+            insertEdge.run(runId, callerId, target.id, 'references', JSON.stringify({
+              analyzer_id: refs.analyzerId,
+              locations: [...uses.values()],
+            }))
             added++
           }
           const status = refs.status ?? (refs.error ? 'failed' : 'completed')

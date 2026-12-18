@@ -63,6 +63,9 @@ export default async function run(ctx: CliContext): Promise<void> {
     const signals = item.signals.length > 0 ? `  signals: ${item.signals.join(', ')}` : ''
     const recency = item.recency !== null && item.recency <= 900 ? `  recent: ${item.recency}d` : ''
     console.log(`  ${item.key.padEnd(50)}  score: ${item.score.toFixed(2)}${recency}${signals}  ${path}`)
+    for (const location of item.referenceLocations ?? []) {
+      console.log(`    ${location.path}:${location.line + 1}:${location.column + 1} · ${location.symbol}`)
+    }
     for (const reason of item.reasons.slice(0, 2)) {
       console.log(`    ${reason}`)
     }
