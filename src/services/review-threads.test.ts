@@ -28,3 +28,39 @@ test('only new high-confidence findings on changed lines become inline candidate
     },
   })).toEqual({ base: 'abc', head: 'def', comparable: false })
 })
+
+test('an indexed forbidden import supplies the exact added line to an inline report', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { runCommand } = await import('../mcp/run-command')
+  const { Indexer } = await import('./indexer')
+  const { cleanupTempDirs, makeTempRepo } = await import('../test-helpers')
+  const repoRoot = makeTempRepo('inline-architecture')
+  const threadPath = join(makeTempRepo('inline-output'), 'threads.json')
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['-C', repoRoot, ...args], { stdio: 'ignore' })
+    git('init')
+    mkdirSync(join(repoRoot, '.code-spider'))
+    writeFileSync(join(repoRoot, '.code-spider', 'config.yaml'),
+      'intelligence:\n  architecture:\n    rules:\n      - { kind: forbid-import, from: main.ts, to: internal.ts }\n')
+    writeFileSync(join(repoRoot, 'main.ts'), 'console.log(1)\n')
+    writeFileSync(join(repoRoot, 'internal.ts'), 'export const value = 1\n')
+    git('add', '.')
+    git('-c', 'user.name=Code Spider Test', '-c', 'user.email=test@example.com', 'commit', '--no-gpg-sign', '-m', 'Base')
+    const dbPath = join(repoRoot, '.code-spider', 'index.db')
+    const scan = async () => {
+      await new Indexer().run({ repoRoot, dbPath })
+      await runCommand({ command: 'intelligence', args: ['scan'], repoRoot, dbPath })
+    }
+    await scan()
+    writeFileSync(join(repoRoot, 'main.ts'), "console.log(1)\n// import './internal'\nimport './internal'\n")
+    await scan()
+    await runCommand({ command: 'review', flags: { 'thread-data': threadPath }, repoRoot, dbPath })
+    const result = JSON.parse(readFileSync(threadPath, 'utf8'))
+    expect(result.comparable).toBe(true)
+    expect(result.candidates).toEqual([expect.objectContaining({ path: 'main.ts', line: 3 })])
+  } finally {
+    cleanupTempDirs()
+  }
+})

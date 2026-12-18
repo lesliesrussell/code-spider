@@ -62,6 +62,7 @@ export function loadArchitectureOptions(repoRoot: string): ArchitectureOptions {
 interface EdgeRow {
   fromPath: string
   toPath: string
+  line: number | null
 }
 
 function layerOf(path: string, layerNames: string[]): number {
@@ -81,7 +82,9 @@ export class ArchitectureAnalyzer {
 
     const edges = db
       .query(
-        `SELECT n1.path AS fromPath, n2.path AS toPath FROM edges e
+        `SELECT n1.path AS fromPath, n2.path AS toPath,
+                json_extract(CASE WHEN json_valid(e.metadata_json) THEN e.metadata_json END, '$.line') AS line
+         FROM edges e
          JOIN nodes n1 ON e.from_node_id = n1.id
          JOIN nodes n2 ON e.to_node_id = n2.id
          WHERE e.run_id = ? AND e.kind = 'imports'
@@ -109,7 +112,7 @@ export class ArchitectureAnalyzer {
         summary,
         anchor: `${edge.fromPath}->${edge.toPath}|${policy}`,
         nodeKey: `unit:${edge.fromPath}`,
-        locations: [{ path: edge.fromPath }, { path: edge.toPath }],
+        locations: [{ path: edge.fromPath, ...(edge.line === null ? {} : { line: edge.line }) }, { path: edge.toPath }],
         tags: ['architecture'],
       })
       store.addEvidence(finding.id, {

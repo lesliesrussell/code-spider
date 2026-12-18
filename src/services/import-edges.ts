@@ -14,6 +14,7 @@ export interface ImportRecord {
   // Static imports are certain; dynamic import() is a runtime decision the
   // graph can't prove, so it propagates doubt (see edges.confidence).
   confidence: number
+  line?: number
 }
 
 const LOADERS: Record<string, 'ts' | 'tsx' | 'js' | 'jsx'> = {
@@ -98,8 +99,9 @@ function scanShellSpecifiers(source: string): Array<{ path: string; quote: strin
 // edge builder and the manifest analyzer read imports the same way.
 export async function scanFileSpecifiers(
   repoRoot: string,
-  relPath: string
-): Promise<Array<{ path: string; kind: string }>> {
+  relPath: string,
+  withLocations = false,
+): Promise<Array<{ path: string; kind: string; line?: number }>> {
   // code-spider-e32: shell source/. imports
   const dot = relPath.lastIndexOf('.')
   const ext = dot !== -1 ? relPath.slice(dot) : ''
@@ -130,7 +132,22 @@ export async function scanFileSpecifiers(
     for (const specifier of scanTypeOnlyImports(source)) {
       imports.push({ path: specifier, kind: 'import-statement' })
     }
-    return imports
+    if (!withLocations) return imports
+
+    // Bun establishes that an import exists. Attach a coordinate only when
+    // a single static statement contains the exact source literal.
+    const lines = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+      token => token.startsWith('/') ? token.replace(/[^\n]/g, ' ') : token).split('\n')
+    return imports.map(imp => {
+      if (imp.kind !== 'import-statement') return imp
+      const matches: number[] = []
+      for (const [index, line] of lines.entries()) {
+        if (/^\s*(?:import|export)\b/.test(line) && (line.includes(`'${imp.path}'`) || line.includes(`"${imp.path}"`))) {
+          matches.push(index + 1)
+        }
+      }
+      return matches.length === 1 ? { ...imp, line: matches[0]! } : imp
+    })
   } catch (err) {
     // Fail soft: a file the transpiler can't read or parse contributes no
     // imports; it must not poison the rest of the scan.
@@ -173,31 +190,27 @@ export async function scanExternalSpecifiers(filePath: string): Promise<Array<{
   })
 }
 
-export async function scanUnitImports(repoRoot: string, unitPaths: string[]): Promise<ImportRecord[]> {
+export async function scanUnitImports(repoRoot: string, unitPaths: string[], withLocations = false): Promise<ImportRecord[]> {
   const units = new Set(unitPaths)
   // from\0to -> confidence; duplicates keep the strongest signal so a
   // file that imports a module both statically and dynamically reads as
   // statically reachable.
-  const records = new Map<string, number>()
+  const records = new Map<string, ImportRecord>()
 
   for (const fromPath of [...unitPaths].sort()) {
-    const imports = await scanFileSpecifiers(repoRoot, fromPath)
+    const imports = await scanFileSpecifiers(repoRoot, fromPath, withLocations)
     for (const imp of imports) {
       const toPath = resolveSpecifier(fromPath, imp.path, units)
       if (toPath === undefined || toPath === fromPath) continue
       const confidence = imp.kind === 'dynamic-import' ? DYNAMIC_IMPORT_CONFIDENCE : 1
       const key = `${fromPath}\u0000${toPath}`
       const existing = records.get(key)
-      if (existing === undefined || confidence > existing) {
-        records.set(key, confidence)
+      if (existing === undefined || confidence > existing.confidence) {
+        records.set(key, { fromPath, toPath, confidence, ...(imp.line === undefined ? {} : { line: imp.line }) })
       }
     }
   }
 
-  return [...records.entries()]
-    .map(([key, confidence]) => {
-      const [fromPath, toPath] = key.split('\u0000') as [string, string]
-      return { fromPath, toPath, confidence }
-    })
+  return [...records.values()]
     .sort((a, b) => a.fromPath.localeCompare(b.fromPath) || a.toPath.localeCompare(b.toPath))
 }

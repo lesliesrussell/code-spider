@@ -365,14 +365,15 @@ export class Indexer {
     let importEdgesAdded = 0
     const insertImportEdge = db.prepare(
       `INSERT INTO edges (run_id, from_node_id, to_node_id, kind, weight, confidence, metadata_json)
-       VALUES (?,?,?,'imports',1,?,NULL)`
+       VALUES (?,?,?,'imports',1,?,?)`
     )
-    const importRecords = await scanUnitImports(repoRoot, [...fileNodeIds.keys()])
+    const importRecords = await scanUnitImports(repoRoot, [...fileNodeIds.keys()], true)
     for (const record of importRecords) {
       const fromNodeId = fileNodeIds.get(record.fromPath)
       const toNodeId = fileNodeIds.get(record.toPath)
       if (fromNodeId === undefined || toNodeId === undefined) continue
-      insertImportEdge.run(runId, fromNodeId, toNodeId, record.confidence)
+      insertImportEdge.run(runId, fromNodeId, toNodeId, record.confidence,
+        record.line === undefined ? null : JSON.stringify({ line: record.line }))
       importEdgesAdded++
     }
 
