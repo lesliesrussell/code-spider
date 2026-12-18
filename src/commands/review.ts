@@ -2,6 +2,7 @@ import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import { reviewChanges } from '../services/review'
 import { findingComparisonMessage, renderReviewMarkdown } from '../services/review-report'
+import { runReviewTests } from '../services/review-tests'
 
 export default async function run(ctx: CliContext): Promise<void> {
   const base = ctx.flags['base'] ?? 'HEAD'
@@ -10,18 +11,20 @@ export default async function run(ctx: CliContext): Promise<void> {
   const sourceUrl = typeof source === 'string' ? URL.parse(source) : null
   if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md') ||
       (source !== undefined && (format !== 'md' || sourceUrl?.protocol !== 'https:' || sourceUrl.username || sourceUrl.password))) {
-    console.error('Usage: code-spider review [--base <ref>] [--json | --format md [--source-url <https-url>]]')
+    console.error('Usage: code-spider review [--base <ref>] [--run-tests] [--json | --format md [--source-url <https-url>]]')
     process.exit(1)
   }
   const db = openDb(ctx.dbPath)
   try {
     const review = db.transaction(() => reviewChanges(db, ctx.repoRoot, base))()
+    const testResults = ctx.flags['run-tests'] === true
+      ? await runReviewTests(ctx.repoRoot, review.tests.map(test => test.path)) : undefined
     if (ctx.json) {
-      console.log(JSON.stringify(review, null, 2))
+      console.log(JSON.stringify({ ...review, ...(testResults === undefined ? {} : { testResults }) }, null, 2))
       return
     }
     if (format === 'md') {
-      console.log(renderReviewMarkdown(review, sourceUrl ?? undefined).trimEnd())
+      console.log(renderReviewMarkdown(review, sourceUrl ?? undefined, testResults).trimEnd())
       return
     }
 
@@ -62,6 +65,14 @@ export default async function run(ctx: CliContext): Promise<void> {
     console.log(`\nRelated tests (${review.tests.length})`)
     for (const test of review.tests) {
       console.log(`  ${test.path} covers ${test.subject}${test.confidence < 1 ? ' (inferred)' : ''}`)
+    }
+    if (testResults !== undefined) {
+      console.log('\nTest results')
+      for (const result of testResults) {
+        console.log(`  ${result.status}: ${result.paths.join(', ')}`)
+        if (result.status !== 'passed' && result.details) console.log(result.details)
+      }
+      if (testResults.length === 0) console.log('  No related tests to run.')
     }
 
     const findings = review.findings

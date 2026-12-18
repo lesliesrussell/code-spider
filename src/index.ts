@@ -51,7 +51,8 @@ Commands:
   investigate end                      Stop attributing commands to an investigation
   export report <node-ref|inv-id> [--format md|json]
                                        Export a report
-  review [--base <ref>] [--format md]    Review worktree changes against a Git ref (default HEAD)
+  review [--base <ref>] [--format md] [--run-tests]
+                                       Review worktree changes and optionally run configured related tests
   intelligence scan [--category <c>]   Run intelligence analyzers, list findings
                                        (reachability|cycles|duplication|hotspots|architecture|correctness|quality)
   intelligence cycles                  Detect circular dependencies in the import graph

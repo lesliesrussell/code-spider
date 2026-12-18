@@ -13,3 +13,7 @@ ignore:
 intelligence:
   entrypoints:
     - src/index.ts
+review:
+  test-runners:
+    - files: ['**/*.test.ts']
+      command: [bun, test]

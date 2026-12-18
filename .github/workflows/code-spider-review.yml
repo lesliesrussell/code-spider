@@ -87,7 +87,7 @@ jobs:
         run: |
           if [[ -n "${REVIEW_BASE:-}" && -x dist/code-spider ]] &&
              dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md \
-               --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" > "$REVIEW_DIR/review.md"; then
+               --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" --run-tests > "$REVIEW_DIR/review.md"; then
             cat "$REVIEW_DIR/review.md" >> "$GITHUB_STEP_SUMMARY"
             echo "report=$REVIEW_DIR/review.md" >> "$GITHUB_OUTPUT"
           else

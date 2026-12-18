@@ -160,6 +160,10 @@ describe('symbol edge population', () => {
       repoRoot, dbPath, json: false,
     })
     expect(linked).toContain('[src/consumer.ts:1:10](<https://github.com/example/repo/blob/snapshot/src/consumer.ts#L1>)')
+    const tested = JSON.parse(await runCommand({ command: 'review', flags: { 'run-tests': true }, repoRoot, dbPath }))
+    expect(tested.testResults).toContainEqual(expect.objectContaining({
+      paths: ['src/consumer.test.ts'], status: 'skipped',
+    }))
   })
 
   test('--semantic enrichment writes references edges between symbols', async () => {

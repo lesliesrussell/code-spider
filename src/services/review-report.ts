@@ -1,4 +1,5 @@
 import type { reviewChanges } from './review'
+import type { ReviewTestResult } from './review-tests'
 
 type Review = ReturnType<typeof reviewChanges>
 
@@ -17,7 +18,7 @@ function inline(value: string): string {
     .replace(/[\\`*_{}\[\]()#!|~]/g, '\\$&')
 }
 
-export function renderReviewMarkdown(review: Review, sourceUrl?: URL): string {
+export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResults?: ReviewTestResult[]): string {
   const lines = [
     '# Code Spider review', '',
     `Base ${review.base.commit.slice(0, 12)} · Head ${review.worktree.head.slice(0, 12)} · ${review.files.length} changed ${review.files.length === 1 ? 'file' : 'files'}`,
@@ -73,6 +74,12 @@ export function renderReviewMarkdown(review: Review, sourceUrl?: URL): string {
   }
   section('Related tests', review.tests, test =>
     `${test.changed ? inline(test.path) : sourceLink(test.path)} covers ${inline(test.subject)}${test.confidence < 1 ? ' (inferred)' : ''}`)
+  if (testResults !== undefined) {
+    section('Test results', testResults, result => {
+      const details = result.status !== 'passed' && result.details ? ` · ${inline(result.details)}` : ''
+      return `**${result.status}** · ${inline(result.paths.join(', '))}${details}`
+    })
+  }
 
   lines.push('', '## Coverage', '')
   for (const [label, snapshot, side] of [['Base', review.base, 'before'], ['Head', review.worktree, 'after']] as const) {
