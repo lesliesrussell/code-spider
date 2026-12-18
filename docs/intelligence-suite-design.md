@@ -234,9 +234,10 @@ a separate publisher creates or updates one advisory comment with links to
 the reviewed commit. Fork PRs still receive the Actions summary.
 When both snapshots have comparable scans, the publisher can add up to five
 inline comments for new high-confidence warnings or errors on added or modified
-lines. Finding fingerprints prevent duplicate threads. An open Code Spider
-thread can be resolved when the finding is absent from a later comparable scan
-against the same base. Existing debt and evidence outside the diff stay out of
+lines. Finding fingerprints prevent duplicate threads. If a later comparable
+scan against the same base clears a finding, Code Spider updates its original
+comment. The default integration token keeps the GitHub thread open for a
+reviewer to resolve. Existing debt and evidence outside the diff stay out of
 inline comments.
 
 Use `--run-tests` to execute impacted tests via repository-configured commands.

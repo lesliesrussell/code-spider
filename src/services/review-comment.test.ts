@@ -54,7 +54,7 @@ if (args.includes('--paginate')) {
   expect(comment().body).not.toContain('Stale feedback')
 })
 
-test('inline publisher deduplicates owned findings and resolves absent findings only on a comparable head', () => {
+test('inline publisher deduplicates owned findings and marks cleared findings only on a comparable head', () => {
   const root = makeTempRepo('review-threads')
   const workflow = Bun.YAML.parse(readFileSync('.github/workflows/code-spider-review.yml', 'utf8')) as {
     jobs: { comment: { steps: Array<{ name?: string; run?: string }> } }
@@ -72,18 +72,19 @@ import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args.includes('.head.sha')) console.log(process.env.MOCK_HEAD)
 else if (args.includes('--paginate')) console.log(process.env.MOCK_THREADS)
-else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.stringify(JSON.parse(readFileSync(args[args.indexOf('--input') + 1], 'utf8'))) + '\\n')
-else appendFileSync(process.env.MOCK_STATE, args.find(arg => arg.startsWith('id=')) + '\\n')
+else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.stringify({
+  method: args[2], endpoint: args[3], payload: JSON.parse(readFileSync(args[args.indexOf('--input') + 1], 'utf8')),
+}) + '\\n')
 `, { mode: 0o755 })
 
   const thread = (id: string, fingerprint: string, actor: string, base = 'abcdef') => ({
-    id, isResolved: false, comments: { nodes: [{ author: { login: actor }, body: `<!-- code-spider-finding:${fingerprint}:${base} -->` }] },
+    isResolved: false, comments: { nodes: [{ fullDatabaseId: id, author: { login: actor }, body: `<!-- code-spider-finding:${fingerprint}:${base} -->` }] },
   })
   const list = [
-    thread('existing', previous, 'github-actions'),
-    thread('resolved-by-review', fixed, 'github-actions'),
-    thread('human', fixed, 'reviewer'),
-    thread('different-base', fixed, 'github-actions', '123abc'),
+    thread('11', previous, 'github-actions'),
+    thread('4984550599', fixed, 'github-actions'),
+    thread('13', fixed, 'reviewer'),
+    thread('14', fixed, 'github-actions', '123abc'),
   ].map(item => JSON.stringify(item)).join('\n')
   const publish = (comparable: boolean, actualHead: string) => {
     writeFileSync(reportPath, JSON.stringify({
@@ -102,12 +103,15 @@ else appendFileSync(process.env.MOCK_STATE, args.find(arg => arg.startsWith('id=
   }
   expect(publish(true, 'second').exitCode).toBe(0)
   const output = readFileSync(state, 'utf8').trim().split('\n')
-  expect(JSON.parse(output[0]!)).toMatchObject({
+  expect(JSON.parse(output[0]!).payload).toMatchObject({
     commit_id: 'second', event: 'COMMENT', comments: [
       { path: 'src/main.ts', line: 4, side: 'RIGHT', body: expect.stringContaining(newFinding) },
     ],
   })
-  expect(output.slice(1)).toEqual(['id=resolved-by-review'])
+  expect(output.slice(1).map(line => JSON.parse(line))).toEqual([expect.objectContaining({
+    method: 'PATCH', endpoint: 'repos/example/code-spider/pulls/comments/4984550599',
+    payload: expect.objectContaining({ body: expect.stringContaining('No longer reported') }),
+  })])
   expect(publish(false, 'second').exitCode).toBe(0)
   expect(publish(true, 'third').exitCode).toBe(0)
   expect(readFileSync(state, 'utf8').trim().split('\n')).toEqual(output)
