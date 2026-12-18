@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { openDb } from '../db/init'
 import { AnalyzerRunner } from './analyzer-runner'
+import { captureReviewSnapshot } from '../adapters/review-git'
 import type { SymbolAnalysisStatus } from '../language-plugin'
 // code-spider-0pa
 import { closeLspReferenceSessions } from '../adapters/lsp'
@@ -59,6 +60,13 @@ export class SemanticEnricher {
     const maxFiles = opts.maxFiles ?? 100
 
     const db = openDb(dbPath)
+    const snapshot = db.query<{ fingerprint: string }, [number]>(
+      'SELECT fingerprint FROM review_snapshots WHERE run_id = ?'
+    ).get(runId)
+    db.query('UPDATE review_snapshots SET scan_complete = 0 WHERE run_id = ?').run(runId)
+    if (snapshot && captureReviewSnapshot(repoRoot)?.fingerprint !== snapshot.fingerprint) {
+      db.query('DELETE FROM review_snapshots WHERE run_id = ?').run(runId)
+    }
 
     // 1. Determine which languages to process
     const langFilter = opts.languages ?? this.runner.getSupportedLanguages()
@@ -290,6 +298,9 @@ export class SemanticEnricher {
       debugLog('semantic-enricher', 'cross-language reference resolution failed', err)
     }
 
+    if (snapshot && captureReviewSnapshot(repoRoot)?.fingerprint !== snapshot.fingerprint) {
+      db.query('DELETE FROM review_snapshots WHERE run_id = ?').run(runId)
+    }
     return { filesProcessed: filesToProcess.length, filesSkipped, filesCarried, symbolsAdded, diagnosticsAdded, symbolEdgesAdded, analyzersRecorded, errors }
   }
 

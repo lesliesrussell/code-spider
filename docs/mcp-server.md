@@ -6,12 +6,15 @@ Bead: code-spider-o7o, code-spider-tnf
 index: agents query the knowledge graph directly instead of paying a CLI
 spawn per question. Tools mirror the read commands: `overview`, `zones`,
 `show`, `children`, `related`, `flows`, `find`, `refs`, `defs`, `atoms`,
-`intelligence_scan`, `doctor`. `refs`/`defs` accept `indexedOnly` for
+`intelligence_scan`, `review`, `doctor`. `refs`/`defs` accept `indexedOnly` for
 millisecond answers from `symbol_edges` instead of live LSP.
 
 Pass `withStatus: true` to `atoms` to include the index run and symbol analysis
 outcome with the atom list. `show` includes the outcome with `semantic: true`.
 For CLI JSON, use `atoms --json --with-status` or `show --json --semantic`.
+
+`review` accepts an optional Git `base` ref and returns changed files, impacted
+callers and tests, and finding comparisons when both snapshots have a full scan.
 
 ## Install
 

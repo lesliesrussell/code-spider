@@ -196,12 +196,34 @@ code-spider intelligence dupes
 code-spider intelligence hotspots
 code-spider intelligence arch
 code-spider intelligence explain <finding-id>
+code-spider review [--base <ref>] [--json]
 ```
 
 All honor global `--json`, `--repo`, `--db`. `explain` surfaces evidence rows for a
 finding (existing evidence-over-assertion pattern).
 
 Agent access = same JSON/SARIF output + `explain`; no separate agent API in v1.
+
+## Review local changes
+
+`code-spider review --base HEAD` compares the current Git worktree, including
+untracked files, with `HEAD`. Pass a different commit or branch to review
+against it. The review includes changed paths, detectable JS/TS export changes,
+indexed symbols intersecting changed lines, unchanged callers, and related
+tests. Exact LSP references are one-based; older indexes may only identify
+the enclosing symbol. File-level importers are identified separately.
+
+For graph context and finding comparisons, index and run a full intelligence
+scan on the clean base and the worktree. To prepare a base without switching
+branches in the working checkout, use a detached Git worktree for that commit
+and point both runs at the same absolute `--db` path. Use `index --semantic`
+for caller and symbol coverage. A scan against a different worktree state or a
+category-only scan does not qualify as a full comparison. Comparisons report
+introduced, existing, and resolved finding fingerprints, or an unknown status
+if either scan is missing or the runs disagree on whether semantic analysis is
+available. The snapshot covers Git-visible changes and local Code Spider
+configuration. Other Git-ignored files and external inputs are outside that
+snapshot.
 Stable fingerprints make findings trackable by CI and agents across runs.
 
 ## Constraints carried forward

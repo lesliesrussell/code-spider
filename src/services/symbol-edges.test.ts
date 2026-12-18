@@ -1,6 +1,7 @@
 // code-spider-0pi
 import { afterEach, describe, expect, test } from 'bun:test'
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Indexer } from './indexer'
@@ -122,6 +123,35 @@ function makeRegistry(serverPath: string): AnalyzerRegistryDocument {
 }
 
 describe('symbol edge population', () => {
+  test('review finds an unchanged caller and related test after an export rename', async () => {
+    const repoRoot = copyFixture('typescript-cross-file')
+    const dbPath = join(repoRoot, '.code-spider', 'index.db')
+    const git = (...args: string[]) => execFileSync('git', ['-C', repoRoot, ...args], { stdio: 'ignore' })
+    git('init')
+    git('add', '.')
+    git('-c', 'user.name=Code Spider Test', '-c', 'user.email=test@example.com', 'commit', '--no-gpg-sign', '-m', 'Base')
+
+    const { runId } = await new Indexer().run({ repoRoot, dbPath })
+    await new SemanticEnricher(
+      new AnalyzerRunner({ registry: makeRegistry(writeFakeServer()), commandExists: () => true })
+    ).run({ repoRoot, dbPath, runId })
+
+    const path = join(repoRoot, 'src/service.ts')
+    writeFileSync(path, readFileSync(path, 'utf8').replace('ExampleService', 'ReplacementService'))
+    const review = JSON.parse(await runCommand({ command: 'review', flags: { base: 'HEAD' }, repoRoot, dbPath }))
+
+    expect(review.base.indexRun.id).toBe(runId)
+    expect(review.worktree.indexRun).toBeNull()
+    expect(review.files).toEqual([expect.objectContaining({
+      path: 'src/service.ts', exports: { removed: ['ExampleService'], added: ['ReplacementService'] },
+    })])
+    expect(review.callers).toContainEqual(expect.objectContaining({
+      path: 'src/consumer.ts', line: 1, column: 10, symbol: 'ExampleService', precision: 'reference',
+    }))
+    expect(review.tests).toContainEqual(expect.objectContaining({ path: 'src/consumer.test.ts', subject: 'src/consumer.ts' }))
+    expect(review.findings).toMatchObject({ status: 'unknown', reason: 'base-not-scanned' })
+  })
+
   test('--semantic enrichment writes references edges between symbols', async () => {
     const repoRoot = copyFixture('typescript-cross-file')
     const dbPath = join(repoRoot, '.code-spider', 'index.db')

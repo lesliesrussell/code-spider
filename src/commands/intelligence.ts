@@ -6,6 +6,7 @@
 import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import { Navigator } from '../services/navigator'
+import { captureReviewSnapshot } from '../adapters/review-git'
 import { FindingsStore } from '../services/findings'
 import type { Finding, FindingCategory, FindingFilter } from '../services/findings'
 // code-spider-q6b
@@ -127,15 +128,18 @@ export async function runAnalyzers(
   repoRoot: string,
   only?: FindingCategory,
   analyzers: IntelAnalyzer[] = ANALYZERS
-): Promise<void> {
+): Promise<boolean> {
+  let completed = true
   for (const analyzer of analyzers) {
     if (only !== undefined && analyzer.category !== only) continue
     try {
       await analyzer.run(db, runId, repoRoot)
     } catch (err) {
+      completed = false
       console.error(`warning: ${analyzer.name} analyzer failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
+  return completed
 }
 
 export default async function run(ctx: CliContext): Promise<void> {
@@ -186,11 +190,19 @@ export default async function run(ctx: CliContext): Promise<void> {
   // is filtered.
   if (sub === 'hotspots') filter.category = 'hotspots'
   const analyzerFilter = filter.category === 'hotspots' ? undefined : filter.category
-  await runAnalyzers(db, runId, ctx.repoRoot, analyzerFilter)
+  const snapshot = analyzerFilter === undefined ? db.query<{ fingerprint: string }, [number]>(
+    'SELECT fingerprint FROM review_snapshots WHERE run_id = ?'
+  ).get(runId) : null
+  db.query('UPDATE review_snapshots SET scan_complete = 0 WHERE run_id = ?').run(runId)
+  const canRecordScan = snapshot !== null && captureReviewSnapshot(ctx.repoRoot)?.fingerprint === snapshot.fingerprint
+  const completed = await runAnalyzers(db, runId, ctx.repoRoot, analyzerFilter)
   // code-spider-c4l
   // Suppressions evaluate against the fresh analyzer results; stale entries
   // become findings themselves.
   applySuppressions(db, runId, loadSuppressions(ctx.repoRoot))
+  if (completed && canRecordScan && captureReviewSnapshot(ctx.repoRoot)?.fingerprint === snapshot.fingerprint) {
+    db.query('UPDATE review_snapshots SET scan_complete = 1 WHERE run_id = ?').run(runId)
+  }
 
   const store = new FindingsStore(db, runId)
   const findings = store.list(filter)

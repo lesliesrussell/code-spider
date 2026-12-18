@@ -8,6 +8,13 @@ export const SCHEMA: string[] = [
   repo_commit TEXT,
   tool_version TEXT
 )`,
+  `CREATE TABLE IF NOT EXISTS review_snapshots (
+  run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  repository TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  clean INTEGER NOT NULL,
+  scan_complete INTEGER NOT NULL DEFAULT 0
+)`,
   `CREATE TABLE IF NOT EXISTS nodes (
   id INTEGER PRIMARY KEY,
   run_id INTEGER NOT NULL REFERENCES runs(id),

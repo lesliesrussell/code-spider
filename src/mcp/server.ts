@@ -44,6 +44,13 @@ function optionalFlags(input: Record<string, unknown>, names: string[]): Record<
 
 const TOOLS: ToolSpec[] = [
   {
+    name: 'review',
+    command: 'review',
+    description: 'Review local Git changes, impacted callers and tests, and finding regressions against a base ref.',
+    schema: { base: z.string().optional().describe('Git base ref (default HEAD)') },
+    flags: input => optionalFlags(input, ['base']),
+  },
+  {
     name: 'overview',
     command: 'overview',
     description: 'Repo overview: languages, zones, top hotspot files by churn/LOC score.',

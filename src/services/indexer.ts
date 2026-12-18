@@ -3,6 +3,7 @@ import { openDb } from '../db/init'
 import { BeadsAdapter } from '../adapters/beads'
 import { FilesystemAdapter } from '../adapters/filesystem'
 import { GitAdapter, type GitCommitRecord } from '../adapters/git'
+import { captureReviewSnapshot } from '../adapters/review-git'
 import { LineCountAdapter } from '../adapters/line-count'
 import { BeadsContextIndexer } from './beads-context'
 // code-spider-ofm
@@ -124,6 +125,7 @@ export class Indexer {
     const startTime = Date.now()
     const { repoRoot, dbPath } = opts
     const db = openDb(dbPath)
+    const reviewSnapshot = captureReviewSnapshot(repoRoot)
 
     // 1. Insert run record
     const startedAt = new Date().toISOString()
@@ -445,6 +447,12 @@ export class Indexer {
       const locNorm = stats.loc / maxLoc
       const score = churnNorm * 0.6 + locNorm * 0.4
       updateScore.run(score, nodeRow.id)
+    }
+
+    if (reviewSnapshot !== null && reviewSnapshot.commit === headCommit &&
+        captureReviewSnapshot(repoRoot)?.fingerprint === reviewSnapshot.fingerprint) {
+      db.query('INSERT INTO review_snapshots (run_id, repository, fingerprint, clean) VALUES (?, ?, ?, ?)')
+        .run(runId, reviewSnapshot.repository, reviewSnapshot.fingerprint, Number(reviewSnapshot.clean))
     }
 
     // 14. Mark run as complete

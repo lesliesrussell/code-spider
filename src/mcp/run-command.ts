@@ -29,6 +29,7 @@ type CommandModule = { default: (ctx: CliContext) => Promise<void> }
 
 const COMMANDS: Record<string, () => Promise<CommandModule>> = {
   overview: () => import('../commands/overview'),
+  review: () => import('../commands/review'),
   zones: () => import('../commands/zones'),
   show: () => import('../commands/show'),
   children: () => import('../commands/children'),

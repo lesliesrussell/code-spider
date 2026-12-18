@@ -50,6 +50,7 @@ Commands:
   investigate end                      Stop attributing commands to an investigation
   export report <node-ref|inv-id> [--format md|json]
                                        Export a report
+  review [--base <ref>]                 Review worktree changes against a Git ref (default HEAD)
   intelligence scan [--category <c>]   Run intelligence analyzers, list findings
                                        (reachability|cycles|duplication|hotspots|architecture|correctness|quality)
   intelligence cycles                  Detect circular dependencies in the import graph
@@ -112,6 +113,11 @@ async function main(): Promise<void> {
     }
     case 'overview': {
       const mod = await import('./commands/overview')
+      await mod.default(ctx)
+      break
+    }
+    case 'review': {
+      const mod = await import('./commands/review')
       await mod.default(ctx)
       break
     }
