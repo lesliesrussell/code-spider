@@ -12,7 +12,7 @@ test('review compares findings only for fully scanned, matching snapshots', asyn
   const repoRoot = makeTempRepo('review-findings')
   const dbPath = join(repoRoot, '.code-spider', 'index.db')
   const git = (...args: string[]) => execFileSync('git', ['-C', repoRoot, ...args], { stdio: 'ignore' })
-  const script = (name: string) => writeFileSync(join(repoRoot, name), 'console.log(1)\n'.repeat(101))
+  const script = (name: string) => writeFileSync(join(repoRoot, name), `console.log(${JSON.stringify(name)})\n`.repeat(101))
   git('init')
   script('existing.ts')
   script('resolved.ts')
@@ -42,9 +42,18 @@ test('review compares findings only for fully scanned, matching snapshots', asyn
     expect(report.findings[group].filter((finding: { category: string }) => finding.category === 'quality'))
       .toEqual([expect.objectContaining({ locations: [{ path }] })])
   }
+  const markdown = await runCommand({
+    command: 'review', repoRoot, dbPath, json: false, flags: { format: 'md' },
+  })
+  expect(markdown).toContain('## New findings')
+  expect(markdown).toContain('new file.ts')
+  expect(markdown).not.toContain('existing.ts')
+  expect(markdown).toContain('semantic analysis unavailable')
 
   await scan({ category: 'quality' })
   expect((await review()).findings).toMatchObject({ status: 'unknown', reason: 'worktree-not-scanned' })
+  expect(await runCommand({ command: 'review', repoRoot, dbPath, json: false, flags: { format: 'md' } }))
+    .toContain('Comparison unavailable. The worktree has no matching full intelligence scan.')
   writeFileSync(join(repoRoot, 'new file.ts'), 'console.log(2)\n'.repeat(101))
   expect((await review()).worktree.indexRun).toBeNull()
 })

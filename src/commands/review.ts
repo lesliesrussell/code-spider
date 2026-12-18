@@ -1,11 +1,13 @@
 import type { CliContext } from '../types'
 import { openDb } from '../db/init'
 import { reviewChanges } from '../services/review'
+import { findingComparisonMessage, renderReviewMarkdown } from '../services/review-report'
 
 export default async function run(ctx: CliContext): Promise<void> {
   const base = ctx.flags['base'] ?? 'HEAD'
-  if (typeof base !== 'string' || ctx.args.length > 0) {
-    console.error('Usage: code-spider review [--base <ref>] [--json]')
+  const format = ctx.flags['format']
+  if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md')) {
+    console.error('Usage: code-spider review [--base <ref>] [--json | --format md]')
     process.exit(1)
   }
   const db = openDb(ctx.dbPath)
@@ -13,6 +15,10 @@ export default async function run(ctx: CliContext): Promise<void> {
     const review = db.transaction(() => reviewChanges(db, ctx.repoRoot, base))()
     if (ctx.json) {
       console.log(JSON.stringify(review, null, 2))
+      return
+    }
+    if (format === 'md') {
+      console.log(renderReviewMarkdown(review).trimEnd())
       return
     }
 
@@ -57,12 +63,7 @@ export default async function run(ctx: CliContext): Promise<void> {
 
     const findings = review.findings
     if (findings.status === 'unknown') {
-      const descriptions: Record<string, string> = {
-        'base-not-scanned': 'Run a full intelligence scan on an index of the clean base commit.',
-        'worktree-not-scanned': 'Index this worktree and run a full intelligence scan.',
-        'different-semantic-coverage': 'Use comparable semantic indexing for the base and worktree scans.',
-      }
-      console.log(`\nFinding comparison unavailable. ${descriptions[findings.reason ?? ''] ?? ''}`)
+      console.log(`\nFinding comparison unavailable. ${findingComparisonMessage(findings.reason)}`)
     } else {
       console.log(`\nFindings: ${findings.introduced.length} new, ${findings.existing.length} existing, ${findings.resolved.length} resolved`)
       for (const finding of findings.introduced) console.log(`  [${finding.severity}] ${finding.title}`)

@@ -196,7 +196,7 @@ code-spider intelligence dupes
 code-spider intelligence hotspots
 code-spider intelligence arch
 code-spider intelligence explain <finding-id>
-code-spider review [--base <ref>] [--json]
+code-spider review [--base <ref>] [--json | --format md]
 ```
 
 All honor global `--json`, `--repo`, `--db`. `explain` surfaces evidence rows for a
@@ -224,6 +224,12 @@ if either scan is missing or the runs disagree on whether semantic analysis is
 available. The snapshot covers Git-visible changes and local Code Spider
 configuration. Other Git-ignored files and external inputs are outside that
 snapshot.
+
+The repository's **Code Spider review** GitHub Actions workflow compares a
+pull request's head with its merge base and publishes a Markdown report in
+the run summary. New findings are listed alongside impacted callers and tests.
+Manual runs compare the selected branch tip with its first parent. The
+advisory workflow uses read-only repository permissions.
 Stable fingerprints make findings trackable by CI and agents across runs.
 
 ## Constraints carried forward

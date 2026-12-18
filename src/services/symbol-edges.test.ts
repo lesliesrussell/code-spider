@@ -150,6 +150,11 @@ describe('symbol edge population', () => {
     }))
     expect(review.tests).toContainEqual(expect.objectContaining({ path: 'src/consumer.test.ts', subject: 'src/consumer.ts' }))
     expect(review.findings).toMatchObject({ status: 'unknown', reason: 'base-not-scanned' })
+    const markdown = await runCommand({
+      command: 'review', flags: { base: 'HEAD', format: 'md' }, repoRoot, dbPath, json: false,
+    })
+    expect(markdown).toContain('src/consumer.ts:1:10 → ExampleService')
+    expect(markdown).toContain('src/consumer.test.ts covers src/consumer.ts')
   })
 
   test('--semantic enrichment writes references edges between symbols', async () => {
