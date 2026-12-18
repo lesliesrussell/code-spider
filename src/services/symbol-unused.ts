@@ -57,12 +57,23 @@ export class SymbolUnusedAnalyzer {
       return lines
     }
 
+    const referencedTypes = new Map<string, Set<string>>()
+    const rowsByPath = Map.groupBy(rows, row => row.path)
     let count = 0
     for (const row of rows) {
       if (TEST_OR_FIXTURE.test(row.path)) continue
       if (!IDENTIFIER.test(row.name)) continue
       const refQuery = parseRefQuery(row.metadata_json)
       if (refQuery === null || refQuery.externalRefs > 0) continue
+
+      if (/\.[ch]$/.test(row.path)) {
+        if (!referencedTypes.has(row.path)) {
+          const lines = readLines(row.path)
+          referencedTypes.set(row.path, lines === null
+            ? new Set() : referencedTypedefs(lines.join('\n'), rowsByPath.get(row.path) ?? []))
+        }
+        if (referencedTypes.get(row.path)?.has(row.symbol_key)) continue
+      }
 
       const startLine = declarationLine(row)
       const lineText = startLine !== null ? (readLines(row.path)?.[startLine] ?? '') : ''
@@ -109,4 +120,69 @@ function declarationLine(row: SymbolRow): number | null {
     }
   }
   return null
+}
+
+// Match file-scope aliases by declaration, so a same-named symbol in
+// another file or scope cannot supply reference evidence.
+function referencedTypedefs(source: string, rows: SymbolRow[]): Set<string> {
+  const tokens: Array<{ text: string; line: number }> = []
+  let line = 0
+  let previousEnd = 0
+  for (const match of source.matchAll(/^[ \t]*#(?:\\\r?\n|[^\n])*|\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\w+|[^\s]/gm)) {
+    line += source.slice(previousEnd, match.index).split('\n').length - 1
+    const text = match[0]
+    if (!text.trimStart().startsWith('#') && !text.startsWith('//') && !text.startsWith('/*')) {
+      tokens.push({ text, line })
+    }
+    line += text.split('\n').length - 1
+    previousEnd = match.index + text.length
+  }
+
+  const tags = new Map<string, Set<number>>()
+  const aliases = new Map<string, Array<{ text: string; line: number }>>()
+  const tagKinds = new Set(['struct', 'union', 'enum'])
+  let depth = 0
+  for (const [index, token] of tokens.entries()) {
+    if (token.text === '{') depth++
+    if (token.text === '}') depth--
+    if (depth !== 0 || !tagKinds.has(token.text)) continue
+    const tag = tokens[index + 1]
+    if (tag === undefined || !IDENTIFIER.test(tag.text)) continue
+
+    const key = `${token.text} ${tag.text}`
+    let end = index + 2
+    const following = tokens[end]?.text
+    const isTypedef = tokens[index - 1]?.text === 'typedef'
+    if (isTypedef || following === '{' || following === ';') {
+      const lines = tags.get(key) ?? new Set<number>()
+      lines.add(tag.line)
+      tags.set(key, lines)
+    }
+    if (!isTypedef) continue
+
+    if (following === '{') {
+      let braces = 1
+      while (++end < tokens.length && braces > 0) {
+        if (tokens[end]?.text === '{') braces++
+        if (tokens[end]?.text === '}') braces--
+      }
+    }
+    const alias = tokens[end]
+    if (alias === undefined || !IDENTIFIER.test(alias.text) || tokens[end + 1]?.text !== ';') continue
+    const group = aliases.get(key) ?? []
+    group.push(alias)
+    aliases.set(key, group)
+  }
+
+  const declarations = Map.groupBy(rows, row => `${row.name}:${declarationLine(row)}`)
+  const used = new Set<string>()
+  for (const [key, names] of aliases) {
+    const tag = key.split(' ')[1]
+    const members = [...(tags.get(key) ?? [])].flatMap(tagLine => declarations.get(`${tag}:${tagLine}`) ?? [])
+    for (const alias of names) members.push(...(declarations.get(`${alias.text}:${alias.line}`) ?? []))
+    if (members.some(row => (parseRefQuery(row.metadata_json)?.externalRefs ?? 0) > 0)) {
+      for (const row of members) used.add(row.symbol_key)
+    }
+  }
+  return used
 }

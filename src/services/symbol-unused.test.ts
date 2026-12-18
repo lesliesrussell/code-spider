@@ -156,6 +156,43 @@ async function enrichedRepo() {
 }
 
 describe('SymbolUnusedAnalyzer', () => {
+  test('shares reference evidence between C tags and their direct typedef aliases', async () => {
+    const root = makeRepo()
+    writeFileSync(join(root, 'render.h'), [
+      'typedef struct RenderContext {',
+      '  union { int count; char status; } state;',
+      '} RenderContextAlias;',
+      'union Payload { int value; };',
+      'typedef union Payload PayloadAlias;',
+      'typedef enum UnusedState { IDLE } UnusedStateAlias;',
+      'struct Unrelated { int value; };',
+      '/* typedef struct Unrelated RenderContextAlias; */',
+    ].join('\n'))
+    const dbPath = join(root, '.code-spider', 'index.db')
+    const { runId } = await new Indexer().run({ repoRoot: root, dbPath })
+    const db = openDb(dbPath)
+    try {
+      const insert = db.query(`INSERT INTO symbols (run_id, node_id, symbol_key, name, kind, selection_range_json, metadata_json)
+        SELECT run_id, id, ?, ?, ?, ?, ? FROM nodes WHERE run_id = ? AND key = 'unit:render.h'`)
+      const symbols = [
+        ['RenderContext', 'Struct', 0, 0], ['RenderContextAlias', 'Typedef', 2, 3],
+        ['Payload', 'Struct', 3, 1], ['PayloadAlias', 'Typedef', 4, 0],
+        ['UnusedState', 'Enum', 5, 0], ['UnusedStateAlias', 'Typedef', 5, 0],
+        ['Unrelated', 'Struct', 6, 0],
+      ] as const
+      for (const [name, kind, line, externalRefs] of symbols) {
+        insert.run(`render.h:${name}`, name, kind, JSON.stringify({ start: { line } }),
+          JSON.stringify({ refQuery: { externalRefs } }), runId)
+      }
+      new SymbolUnusedAnalyzer().analyze(db, runId)
+      expect(new FindingsStore(db, runId).list().map(f => f.title).sort()).toEqual([
+        'Unused symbol: Unrelated', 'Unused symbol: UnusedState', 'Unused symbol: UnusedStateAlias',
+      ])
+    } finally {
+      db.close()
+    }
+  })
+
   test('exported-but-unreferenced symbols flag as unused-export; internal as unused-symbol', async () => {
     const { db, runId } = await enrichedRepo()
     new SymbolUnusedAnalyzer().analyze(db, runId)
