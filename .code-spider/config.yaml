@@ -13,6 +13,9 @@ ignore:
 intelligence:
   entrypoints:
     - src/index.ts
+  architecture:
+    rules:
+      - { kind: forbid-import, from: review-smoke/entry.ts, to: review-smoke/target.ts }
 review:
   test-runners:
     - files: ['**/*.test.ts']
