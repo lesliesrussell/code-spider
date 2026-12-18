@@ -174,7 +174,7 @@ jobs:
               pullRequest(number: $number) {
                 reviewThreads(first: 100, after: $endCursor) {
                   pageInfo { hasNextPage endCursor }
-                  nodes { id isResolved comments(first: 1) { nodes { body author { login } } } }
+                  nodes { isResolved comments(first: 1) { nodes { fullDatabaseId body author { login } } } }
                 }
               }
             }
@@ -187,7 +187,7 @@ jobs:
             jq -s '[.[] | . as $thread | .comments.nodes[0] |
               select(.author.login == "github-actions" or .author.login == "github-actions[bot]") |
               (.body | capture("^<!-- code-spider-finding:(?<fingerprint>[0-9a-f]{16}):(?<base>[0-9a-f]+) -->")) +
-              {id: $thread.id, resolved: $thread.isResolved}]' > "$threads"
+              {id: (.fullDatabaseId | tostring), body, resolved: $thread.isResolved}]' > "$threads"
           if [[ $(gh api "$endpoint" --jq .head.sha) != "$PR_HEAD" ]]; then
             echo 'The pull request head changed while loading threads. Skipping inline publication.'
             exit 0
@@ -204,14 +204,18 @@ jobs:
             gh api --method POST "$endpoint/reviews" --input "$body" --jq .html_url
           fi
 
-          resolve_query=$(cat <<'GRAPHQL'
-          mutation($id: ID!) {
-            resolveReviewThread(input: {threadId: $id}) { thread { id isResolved } }
-          }
-          GRAPHQL
-          )
-          while IFS= read -r thread_id; do
-            gh api graphql -f id="$thread_id" -f query="$resolve_query" --jq .data.resolveReviewThread.thread.isResolved
-          done < <(jq -r --slurpfile report "$report" '
+          status_marker='<!-- code-spider-finding-status -->'
+          while IFS= read -r update; do
+            comment_id=$(jq -r '.id' <<< "$update")
+            jq '{body}' <<< "$update" > "$body"
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/comments/$comment_id" --input "$body" --jq .html_url
+          done < <(jq -c --arg marker "$status_marker" --slurpfile report "$report" '
             $report[0] as $current | .[] | select(.resolved | not) | select(.base == $current.base) |
-            select(.fingerprint as $fp | $current.present | index($fp) | not) | .id' "$threads")
+            select(.id | test("^[0-9]+$")) |
+            (.body | split("\n\n" + $marker)) as $parts |
+            (.fingerprint as $fp | $current.present | index($fp) == null) as $cleared |
+            if $cleared and ($parts | length) == 1 then
+              {id, body: ($parts[0] + "\n\n" + $marker + "\n\n**No longer reported** in the comparable scan for `" + $current.head + "`.")}
+            elif ($cleared | not) and ($parts | length) > 1 then
+              {id, body: $parts[0]}
+            else empty end' "$threads")
