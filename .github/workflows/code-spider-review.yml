@@ -87,9 +87,11 @@ jobs:
         run: |
           if [[ -n "${REVIEW_BASE:-}" && -x dist/code-spider ]] &&
              dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md \
-               --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" --run-tests > "$REVIEW_DIR/review.md"; then
+               --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" --run-tests \
+               --thread-data "$REVIEW_DIR/threads.json" > "$REVIEW_DIR/review.md"; then
             cat "$REVIEW_DIR/review.md" >> "$GITHUB_STEP_SUMMARY"
             echo "report=$REVIEW_DIR/review.md" >> "$GITHUB_OUTPUT"
+            echo "threads=$REVIEW_DIR/threads.json" >> "$GITHUB_OUTPUT"
           else
             printf '# Code Spider review\n\nReview generation did not complete. See the workflow logs for details.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -99,7 +101,9 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.summary.outputs.report != ''
         with:
           name: advisory-review
-          path: ${{ steps.summary.outputs.report }}
+          path: |
+            ${{ steps.summary.outputs.report }}
+            ${{ steps.summary.outputs.threads }}
           retention-days: 1
 
   comment:
@@ -144,3 +148,70 @@ jobs:
           else
             gh api --method POST "$endpoint" -F "body=@$body" --jq .html_url
           fi
+
+      - name: Reconcile inline review threads
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          report="$RUNNER_TEMP/advisory-review/threads.json"
+          if ! jq -e --arg head "$PR_HEAD" '.comparable and .head == $head' "$report" > /dev/null; then
+            echo 'No comparable scan for this head. Leaving inline threads unchanged.'
+            exit 0
+          fi
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          if [[ $(gh api "$endpoint" --jq .head.sha) != "$PR_HEAD" ]]; then
+            echo 'The pull request head changed. Skipping inline publication.'
+            exit 0
+          fi
+
+          threads=$(mktemp)
+          query=$(cat <<'GRAPHQL'
+          query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                reviewThreads(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { id isResolved comments(first: 1) { nodes { body author { login } } } }
+                }
+              }
+            }
+          }
+          GRAPHQL
+          )
+          gh api graphql --paginate -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" \
+            -f repo="${GITHUB_REPOSITORY#*/}" -F number="$PR_NUMBER" \
+            --jq '.data.repository.pullRequest.reviewThreads.nodes[]' |
+            jq -s '[.[] | . as $thread | .comments.nodes[0] |
+              select(.author.login == "github-actions" or .author.login == "github-actions[bot]") |
+              (.body | capture("^<!-- code-spider-finding:(?<fingerprint>[0-9a-f]{16}):(?<base>[0-9a-f]+) -->")) +
+              {id: $thread.id, resolved: $thread.isResolved}]' > "$threads"
+          if [[ $(gh api "$endpoint" --jq .head.sha) != "$PR_HEAD" ]]; then
+            echo 'The pull request head changed while loading threads. Skipping inline publication.'
+            exit 0
+          fi
+
+          body=$(mktemp)
+          jq --slurpfile threads "$threads" '
+            . as $report | ($threads[0] | map(.fingerprint)) as $existing |
+            {commit_id: .head, event: "COMMENT", body: "Code Spider advisory findings", comments:
+              [.candidates[] | select(.fingerprint as $fp | $existing | index($fp) | not) |
+                {path, line, side: "RIGHT", body: ("<!-- code-spider-finding:" + .fingerprint + ":" + $report.base + " -->\n\n**" +
+                  (.title | @html) + "**\n\n" + (.summary | @html))}]}' "$report" > "$body"
+          if jq -e '.comments | length > 0' "$body" > /dev/null; then
+            gh api --method POST "$endpoint/reviews" --input "$body" --jq .html_url
+          fi
+
+          resolve_query=$(cat <<'GRAPHQL'
+          mutation($id: ID!) {
+            resolveReviewThread(input: {threadId: $id}) { thread { id isResolved } }
+          }
+          GRAPHQL
+          )
+          while IFS= read -r thread_id; do
+            gh api graphql -f id="$thread_id" -f query="$resolve_query" --jq .data.resolveReviewThread.thread.isResolved
+          done < <(jq -r --slurpfile report "$report" '
+            $report[0] as $current | .[] | select(.resolved | not) | select(.base == $current.base) |
+            select(.fingerprint as $fp | $current.present | index($fp) | not) | .id' "$threads")

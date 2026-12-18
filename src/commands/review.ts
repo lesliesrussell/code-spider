@@ -3,13 +3,17 @@ import { openDb } from '../db/init'
 import { reviewChanges } from '../services/review'
 import { findingComparisonMessage, renderReviewMarkdown } from '../services/review-report'
 import { runReviewTests } from '../services/review-tests'
+import { buildThreadReport } from '../services/review-threads'
+import { writeFileSync } from 'node:fs'
 
 export default async function run(ctx: CliContext): Promise<void> {
   const base = ctx.flags['base'] ?? 'HEAD'
   const format = ctx.flags['format']
+  const threadPath = ctx.flags['thread-data']
   const source = ctx.flags['source-url']
   const sourceUrl = typeof source === 'string' ? URL.parse(source) : null
   if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md') ||
+      (threadPath !== undefined && typeof threadPath !== 'string') ||
       (source !== undefined && (format !== 'md' || sourceUrl?.protocol !== 'https:' || sourceUrl.username || sourceUrl.password))) {
     console.error('Usage: code-spider review [--base <ref>] [--run-tests] [--json | --format md [--source-url <https-url>]]')
     process.exit(1)
@@ -17,6 +21,7 @@ export default async function run(ctx: CliContext): Promise<void> {
   const db = openDb(ctx.dbPath)
   try {
     const review = db.transaction(() => reviewChanges(db, ctx.repoRoot, base))()
+    if (typeof threadPath === 'string') writeFileSync(threadPath, JSON.stringify(buildThreadReport(review)))
     const testResults = ctx.flags['run-tests'] === true
       ? await runReviewTests(ctx.repoRoot, review.tests.map(test => test.path)) : undefined
     if (ctx.json) {

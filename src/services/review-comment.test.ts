@@ -53,3 +53,62 @@ if (args.includes('--paginate')) {
   expect(publish('first', 'second').exitCode).toBe(0)
   expect(comment().body).not.toContain('Stale feedback')
 })
+
+test('inline publisher deduplicates owned findings and resolves absent findings only on a comparable head', () => {
+  const root = makeTempRepo('review-threads')
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/code-spider-review.yml', 'utf8')) as {
+    jobs: { comment: { steps: Array<{ name?: string; run?: string }> } }
+  }
+  const script = workflow.jobs.comment.steps.find(step => step.name === 'Reconcile inline review threads')!.run!
+  const artifact = join(root, 'advisory-review')
+  mkdirSync(artifact)
+  const reportPath = join(artifact, 'threads.json')
+  const state = join(root, 'state.log')
+  const previous = '1111111111111111'
+  const fixed = '2222222222222222'
+  const newFinding = '3333333333333333'
+  writeFileSync(join(root, 'gh'), `#!/usr/bin/env bun
+import { appendFileSync, readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args.includes('.head.sha')) console.log(process.env.MOCK_HEAD)
+else if (args.includes('--paginate')) console.log(process.env.MOCK_THREADS)
+else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.stringify(JSON.parse(readFileSync(args[args.indexOf('--input') + 1], 'utf8'))) + '\\n')
+else appendFileSync(process.env.MOCK_STATE, args.find(arg => arg.startsWith('id=')) + '\\n')
+`, { mode: 0o755 })
+
+  const thread = (id: string, fingerprint: string, actor: string, base = 'abcdef') => ({
+    id, isResolved: false, comments: { nodes: [{ author: { login: actor }, body: `<!-- code-spider-finding:${fingerprint}:${base} -->` }] },
+  })
+  const list = [
+    thread('existing', previous, 'github-actions'),
+    thread('resolved-by-review', fixed, 'github-actions'),
+    thread('human', fixed, 'reviewer'),
+    thread('different-base', fixed, 'github-actions', '123abc'),
+  ].map(item => JSON.stringify(item)).join('\n')
+  const publish = (comparable: boolean, actualHead: string) => {
+    writeFileSync(reportPath, JSON.stringify({
+      comparable, base: 'abcdef', head: 'second', present: [previous, newFinding],
+      candidates: [previous, newFinding].map(fingerprint => ({
+        fingerprint, title: 'Layer violation', summary: 'Use the sanctioned dependency', path: 'src/main.ts', line: 4,
+      })),
+    }))
+    return Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', script], {
+      env: {
+        ...process.env, PATH: `${root}:${process.env.PATH}`, MOCK_STATE: state, MOCK_HEAD: actualHead,
+        MOCK_THREADS: list, RUNNER_TEMP: root, GITHUB_REPOSITORY: 'example/code-spider',
+        PR_NUMBER: '6', PR_HEAD: 'second', TMPDIR: root,
+      },
+    })
+  }
+  expect(publish(true, 'second').exitCode).toBe(0)
+  const output = readFileSync(state, 'utf8').trim().split('\n')
+  expect(JSON.parse(output[0]!)).toMatchObject({
+    commit_id: 'second', event: 'COMMENT', comments: [
+      { path: 'src/main.ts', line: 4, side: 'RIGHT', body: expect.stringContaining(newFinding) },
+    ],
+  })
+  expect(output.slice(1)).toEqual(['id=resolved-by-review'])
+  expect(publish(false, 'second').exitCode).toBe(0)
+  expect(publish(true, 'third').exitCode).toBe(0)
+  expect(readFileSync(state, 'utf8').trim().split('\n')).toEqual(output)
+})

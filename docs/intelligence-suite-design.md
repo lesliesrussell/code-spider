@@ -232,6 +232,12 @@ Manual runs compare the selected branch tip with its first parent. The
 analysis job uses read-only repository permissions. On same-repository PRs,
 a separate publisher creates or updates one advisory comment with links to
 the reviewed commit. Fork PRs still receive the Actions summary.
+When both snapshots have comparable scans, the publisher can add up to five
+inline comments for new high-confidence warnings or errors on added or modified
+lines. Finding fingerprints prevent duplicate threads. An open Code Spider
+thread can be resolved when the finding is absent from a later comparable scan
+against the same base. Existing debt and evidence outside the diff stay out of
+inline comments.
 
 Use `--run-tests` to execute impacted tests via repository-configured commands.
 Code Spider assigns each test to the first matching runner and appends the

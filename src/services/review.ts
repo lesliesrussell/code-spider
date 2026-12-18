@@ -230,7 +230,7 @@ export function reviewChanges(db: Database, repoRoot: string, baseRef: string) {
         subjects.add(caller.path)
       }
     }
-    return { ...change, exports, before, after }
+    return { ...change, exports, before, after, changedLines: change.status === '?' ? [] : ranges.map(range => range.after) }
   })
 
   const tests = new Map<string, ReturnType<typeof findTests>[number]>()
