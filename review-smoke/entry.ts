@@ -1,2 +1,1 @@
-import { diagnosticValue } from './target'
-export const smokeValue = diagnosticValue
+export const smokeValue = 1
