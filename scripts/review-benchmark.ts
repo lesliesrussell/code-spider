@@ -18,12 +18,18 @@ const cases = await Bun.file(manifest).json() as Case[]
 if (!Array.isArray(cases) || cases.length === 0) throw new Error('The manifest must contain at least one labeled case')
 const results = await Promise.all(cases.map(async ({ name, report, expected, verdicts }) => {
   const input = await Bun.file(resolve(dirname(manifest), report)).json() as {
-    behavior: { status: string; model?: string; findings: Finding[] }
+    elapsedMs?: number
+    behavior: { status: string; model?: string; note?: string; findings: Finding[] }
   }
-  const { status, model, findings } = input.behavior
-  if (status !== 'completed') throw new Error(`${name}: behavioral review status is ${status}`)
+  const { status, model, note, findings } = input.behavior
+  if (!model || !['completed', 'unavailable'].includes(status)) throw new Error(`${name}: expected a model review report`)
+  const run = { name, model, elapsedMs: input.elapsedMs }
   const expectedSet = new Set(expected)
   if (expectedSet.size !== expected.length) throw new Error(`${name}: duplicate expected IDs`)
+  if (status === 'unavailable') {
+    if (verdicts.length > 0 || findings.length > 0) throw new Error(`${name}: unavailable reports cannot have verdicts or findings`)
+    return { ...run, status, note, unscored: expected.length, caught: 0, missed: [], noise: 0, duplicates: 0 }
+  }
   const labeled = new Set<number>()
   const caught = new Set<string>()
   let noise = 0
@@ -43,16 +49,22 @@ const results = await Promise.all(cases.map(async ({ name, report, expected, ver
     }
   }
   if (labeled.size !== findings.length) throw new Error(`${name}: label every reported finding before scoring`)
-  return { name, model, caught: caught.size, missed: expected.filter(id => !caught.has(id)), noise, duplicates }
+  return { ...run, status, unscored: 0, caught: caught.size, missed: expected.filter(id => !caught.has(id)), noise, duplicates }
 }))
 
+const models = new Set(results.map(item => item.model))
+if (models.size !== 1) throw new Error('Score one model per manifest')
 const caught = results.reduce((sum, item) => sum + item.caught, 0)
 const missed = results.reduce((sum, item) => sum + item.missed.length, 0)
 const noise = results.reduce((sum, item) => sum + item.noise, 0)
 const duplicates = results.reduce((sum, item) => sum + item.duplicates, 0)
+const unscored = results.reduce((sum, item) => sum + item.unscored, 0)
+const unavailable = results.filter(item => item.status === 'unavailable').length
 console.log(JSON.stringify({
-  caught, missed, noise, duplicates,
+  model: results[0]!.model,
+  completed: results.length - unavailable, unavailable, caught, missed, unscored, noise, duplicates,
   precision: caught + noise + duplicates === 0 ? null : caught / (caught + noise + duplicates),
   recall: caught + missed === 0 ? null : caught / (caught + missed),
+  endToEndRecall: caught + missed + unscored === 0 ? null : caught / (caught + missed + unscored),
   cases: results,
 }, null, 2))

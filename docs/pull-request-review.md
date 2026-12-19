@@ -88,3 +88,6 @@ clean changes with an empty `expected` array to measure unnecessary comments.
 Run `bun scripts/review-benchmark.ts manifest.json` to report precision, recall,
 missed expected bugs, noise, and duplicate reports. Keep the same cases and
 labeling standard when comparing models or prompt revisions.
+
+For a repeatable comparison on public changes, use the
+[versioned review benchmark](../benchmarks/review/README.md).

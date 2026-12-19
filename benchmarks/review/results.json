@@ -1,0 +1,159 @@
+{
+  "ollamaServer": "0.40.18",
+  "platform": "macOS arm64",
+  "results": [
+    {
+      "model": "qwen3.5:4b",
+      "completed": 4,
+      "unavailable": 1,
+      "caught": 0,
+      "missed": 2,
+      "unscored": 1,
+      "noise": 1,
+      "duplicates": 0,
+      "precision": 0,
+      "recall": 0,
+      "endToEndRecall": 0,
+      "cases": [
+        {
+          "name": "date-fns-interval-sort",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 240333,
+          "status": "unavailable",
+          "note": "The operation timed out.",
+          "unscored": 1,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "date-fns-numeric-sort-control",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 7203,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-string-view",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 67442,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "hex-buffer-decoding-regression"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-revert-control",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 105941,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 1,
+          "duplicates": 0
+        },
+        {
+          "name": "code-spider-lsp-pipe",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 105382,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "unhandled-language-server-input-error"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        }
+      ],
+      "modelId": "7f3251fa6878"
+    },
+    {
+      "model": "qwen2.5-coder:1.5b",
+      "completed": 5,
+      "unavailable": 0,
+      "caught": 0,
+      "missed": 3,
+      "unscored": 0,
+      "noise": 0,
+      "duplicates": 0,
+      "precision": null,
+      "recall": 0,
+      "endToEndRecall": 0,
+      "cases": [
+        {
+          "name": "date-fns-interval-sort",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 24874,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "lexicographic-timestamp-order"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "date-fns-numeric-sort-control",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 8167,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-string-view",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 20287,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "hex-buffer-decoding-regression"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-revert-control",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 25539,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "code-spider-lsp-pipe",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 33427,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "unhandled-language-server-input-error"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        }
+      ],
+      "modelId": "d7372fd82851"
+    }
+  ]
+}

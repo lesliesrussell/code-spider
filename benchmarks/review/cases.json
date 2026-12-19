@@ -1,0 +1,44 @@
+[
+  {
+    "id": "date-fns-interval-sort",
+    "remote": "https://github.com/date-fns/date-fns.git",
+    "base": "549e61b2f1f09b0526c3a29792a99683209a8d70",
+    "head": "e79ddbff5aa85f92ff006a21e30766f3a581f8d1",
+    "sources": ["https://github.com/date-fns/date-fns/issues/3614", "https://github.com/date-fns/date-fns/pull/3628"],
+    "expected": ["lexicographic-timestamp-order"]
+  },
+  {
+    "id": "date-fns-numeric-sort-control",
+    "remote": "https://github.com/date-fns/date-fns.git",
+    "base": "a49902e17c89f84642c30e52bc8d67d56dbe6afe",
+    "head": "9ac551ce5c4f87b298c75cc961f50f9019b3f38b",
+    "sources": ["https://github.com/date-fns/date-fns/pull/3628"],
+    "expected": []
+  },
+  {
+    "id": "node-string-view",
+    "remote": "https://github.com/nodejs/node.git",
+    "directories": ["src"],
+    "base": "5633c62219e199baac833e8862d60333d85dc3d3",
+    "head": "45c6a9e1f6e165eb0ab2f7b5635662aa1875c171",
+    "sources": ["https://github.com/nodejs/node/pull/55458", "https://github.com/nodejs/node/issues/55826", "https://github.com/nodejs/node/pull/55828"],
+    "expected": ["hex-buffer-decoding-regression"]
+  },
+  {
+    "id": "node-revert-control",
+    "remote": "https://github.com/nodejs/node.git",
+    "directories": ["src"],
+    "base": "7fa2a134af35fb794f7e618d823b3df38b104719",
+    "head": "9f2885ad21f6cdc3352b3cbc777af1f0e8a2e318",
+    "sources": ["https://github.com/nodejs/node/pull/55828"],
+    "expected": []
+  },
+  {
+    "id": "code-spider-lsp-pipe",
+    "remote": "https://github.com/lesliesrussell/code-spider.git",
+    "base": "178e461ba072fce91d60ac9e8965559cc4a9d63e",
+    "head": "1c77e41e570a1392c450469cb65752e050130b0d",
+    "sources": ["https://github.com/lesliesrussell/code-spider/commit/1c77e41", "https://github.com/lesliesrussell/code-spider/commit/bcc74f6"],
+    "expected": ["unhandled-language-server-input-error"]
+  }
+]
