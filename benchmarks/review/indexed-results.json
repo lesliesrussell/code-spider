@@ -1,0 +1,265 @@
+{
+  "ollamaServer": "0.40.18",
+  "platform": "macOS arm64",
+  "analyzers": {
+    "typescriptLanguageServer": "5.1.3",
+    "clangd": "16.0.6"
+  },
+  "mode": "indexed",
+  "results": [
+    {
+      "model": "qwen3.5:4b",
+      "completed": 5,
+      "unavailable": 0,
+      "caught": 0,
+      "missed": 3,
+      "unscored": 0,
+      "noise": 1,
+      "duplicates": 0,
+      "precision": 0,
+      "recall": 0,
+      "endToEndRecall": 0,
+      "cases": [
+        {
+          "name": "date-fns-interval-sort",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 77258,
+          "indexMs": 6857,
+          "metrics": {
+            "requestMs": 77086,
+            "submittedFindings": 8,
+            "rejectedFindingEvidence": 8,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "lexicographic-timestamp-order"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "date-fns-numeric-sort-control",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 31145,
+          "indexMs": 6934,
+          "metrics": {
+            "requestMs": 30942,
+            "submittedFindings": 2,
+            "rejectedFindingEvidence": 2,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-string-view",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 76114,
+          "indexMs": 24045,
+          "metrics": {
+            "requestMs": 75768,
+            "submittedFindings": 6,
+            "rejectedFindingEvidence": 6,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "hex-buffer-decoding-regression"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-revert-control",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 49786,
+          "indexMs": 23593,
+          "metrics": {
+            "requestMs": 49417,
+            "submittedFindings": 6,
+            "rejectedFindingEvidence": 6,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "code-spider-lsp-pipe",
+          "model": "qwen3.5:4b",
+          "elapsedMs": 101014,
+          "indexMs": 71018,
+          "metrics": {
+            "requestMs": 100625,
+            "submittedFindings": 6,
+            "rejectedFindingEvidence": 5,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 17,
+          "testContext": 20,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "unhandled-language-server-input-error"
+          ],
+          "noise": 1,
+          "duplicates": 0
+        }
+      ],
+      "modelId": "7f3251fa6878"
+    },
+    {
+      "model": "qwen2.5-coder:1.5b",
+      "completed": 5,
+      "unavailable": 0,
+      "caught": 0,
+      "missed": 3,
+      "unscored": 0,
+      "noise": 0,
+      "duplicates": 0,
+      "precision": null,
+      "recall": 0,
+      "endToEndRecall": 0,
+      "cases": [
+        {
+          "name": "date-fns-interval-sort",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 17936,
+          "indexMs": 6857,
+          "metrics": {
+            "requestMs": 17719,
+            "submittedFindings": 2,
+            "rejectedFindingEvidence": 2,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "lexicographic-timestamp-order"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "date-fns-numeric-sort-control",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 8674,
+          "indexMs": 6934,
+          "metrics": {
+            "requestMs": 8378,
+            "submittedFindings": 1,
+            "rejectedFindingEvidence": 1,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-string-view",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 23444,
+          "indexMs": 24045,
+          "metrics": {
+            "requestMs": 22918,
+            "submittedFindings": 4,
+            "rejectedFindingEvidence": 4,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "hex-buffer-decoding-regression"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-revert-control",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 19524,
+          "indexMs": 23593,
+          "metrics": {
+            "requestMs": 18971,
+            "submittedFindings": 3,
+            "rejectedFindingEvidence": 3,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "code-spider-lsp-pipe",
+          "model": "qwen2.5-coder:1.5b",
+          "elapsedMs": 64720,
+          "indexMs": 71018,
+          "metrics": {
+            "requestMs": 63976,
+            "submittedFindings": 5,
+            "rejectedFindingEvidence": 5,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 17,
+          "testContext": 20,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [
+            "unhandled-language-server-input-error"
+          ],
+          "noise": 0,
+          "duplicates": 0
+        }
+      ],
+      "modelId": "d7372fd82851"
+    }
+  ]
+}

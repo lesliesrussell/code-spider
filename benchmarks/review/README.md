@@ -21,11 +21,24 @@ With the models installed in Ollama, run from the Code Spider checkout:
 bun scripts/run-review-benchmark.ts /tmp/spider-review qwen3.5:4b qwen2.5-coder:1.5b
 ```
 
-The runner fetches the pinned commits into temporary repositories. It calls the
+The runner fetches the pinned commits into temporary repositories and calls the
 ordinary Code Spider review command against each pair. It does not install
-project dependencies, run third-party project code, or build an index. This
-measures patch-based behavioral review and source citation validation. Graph
-context and GitHub publication quality need separate evaluations.
+project dependencies or run third-party project tests. By default, it measures
+patch-based review and source citation validation. For indexed review, run:
+
+```sh
+bun scripts/run-review-benchmark.ts --indexed /tmp/spider-review-indexed qwen3.5:4b qwen2.5-coder:1.5b
+```
+
+Indexed mode builds semantic indexes for both snapshots once per case and checks
+that review selects both. The manifest scopes the date-fns and Node.js indexes
+to changed files, selected dependencies, callers, and tests. The runner checks
+that every changed file present in either revision is materialized. Symbol and
+reference coverage depend on the language analyzers and checkout dependencies.
+The reviewer sends up to 20 indexed caller records and 20 test relationships.
+The benchmark records the number supplied, index time, total review time, time
+spent waiting for the model response, and how many proposed findings the source
+validator rejected. A failed request has a duration but no finding counts.
 
 Each model directory contains JSON reports, runtime in milliseconds, and a
 `manifest.template.json`. Copy that template to `manifest.json`. Label every
@@ -60,6 +73,36 @@ unsupported null-dereference warning on the Node.js revert at
 reachable failure. The 1.5B model returned no findings, so its precision is
 undefined.
 
-Keep hosted behavioral review opt-in. Neither model detected a known regression
-in this patch-only sample. The next comparison should include matching indexes
-and isolate model latency from evidence validation and review accuracy.
+Neither model detected a known regression in the patch-only sample.
+
+## Indexed evaluation
+
+All five cases selected matching base and head indexes. The two date-fns cases
+each supplied two caller records. The Code Spider case supplied 17 caller
+records and the first 20 of 27 test relationships. The two focused Node.js
+cases supplied neither caller nor test relationships. They measure the indexed
+workflow but provide no graph-context comparison.
+
+A positive-control replay of the known date-fns issue passed with the correct
+citation at `src/areIntervalsOverlapping/index.ts:74`. The replay checks the
+production validator on the same checkout. It does not count as a model hit.
+
+| Model | Reviews completed | Known bugs caught | Citation rejects | Unsupported findings | Model request time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `qwen3.5:4b` | 5/5 | 0/3 | 27/28 | 1 | 334 s |
+| `qwen2.5-coder:1.5b` | 5/5 | 0/3 | 15/15 | 0 | 132 s |
+
+The [indexed results](indexed-results.json) include per-case latencies, context
+counts, and evidence rejects. Indexing took 132 seconds across the five pairs
+and was reused for both models. The 4B model's one citation-validated finding
+claimed a type mismatch in the Code Spider case. The cited parameter imports
+the same type from the adapter, so the finding was scored as noise.
+
+Both models missed all three known bugs in patch-only and indexed review.
+The indexed run completed 10 of 10 requests. The patch-only run completed 9 of
+10. These are single runs on a small corpus. They do not establish a latency
+or availability effect from indexing. The citation rejection totals do not
+establish which rejected proposals were semantically correct.
+
+Keep hosted behavioral review opt-in. A stronger model can be compared on the
+same pinned cases using the current prompt and citation validator.

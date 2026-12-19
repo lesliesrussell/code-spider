@@ -17,6 +17,12 @@ export interface BehavioralReview {
   note?: string
   findings: ModelFinding[]
   criteria: Assessment[]
+  metrics?: {
+    requestMs: number
+    submittedFindings?: number
+    rejectedFindingEvidence?: number
+    rejectedFindingFormat?: number
+  }
 }
 
 const SYSTEM_PROMPT = `Review proposed code changes for concrete behavioral errors or violations of applicable repository rules.
@@ -69,21 +75,39 @@ export async function analyzeReviewBehavior(
     return file.status === '?' || file.changedLines.some(([start, count]) => anchor.line >= start && end < start + count)
   }
 
+  let requestMs: number | undefined
   try {
     const snapshot = captureReviewSnapshot(repoRoot)
-    const parsed = object(await request(model, SYSTEM_PROMPT, JSON.stringify({
+    const input = JSON.stringify({
       base: review.base, head: review.worktree, patch: context.patch, patchTruncated: context.patchTruncated,
       rules: context.rules, issues: context.issues, callers: review.callers.slice(0, 20), tests: review.tests.slice(0, 20),
-    })))
+    })
+    const started = performance.now()
+    let raw: unknown
+    try {
+      raw = await request(model, SYSTEM_PROMPT, input)
+    } finally {
+      requestMs = Math.round(performance.now() - started)
+    }
+    const parsed = object(raw)
     if (!Array.isArray(parsed?.findings) || !Array.isArray(parsed.criteria)) throw new Error('Model response did not match the review format')
     if (snapshot?.fingerprint !== captureReviewSnapshot(repoRoot)?.fingerprint) throw new Error('The worktree changed during model review')
     const findings: ModelFinding[] = []
+    let rejectedFindingEvidence = 0
+    let rejectedFindingFormat = 0
     for (const entry of parsed.findings.slice(0, 20)) {
       const item = object(entry)
       const anchor = evidence(item?.evidence)
       const title = short(item?.title, 160)
       const summary = short(item?.summary, 800)
-      if (anchor === null || !changedRange(anchor) || !title || !summary) continue
+      if (!title || !summary) {
+        rejectedFindingFormat++
+        continue
+      }
+      if (anchor === null || !changedRange(anchor)) {
+        rejectedFindingEvidence++
+        continue
+      }
       const finding: ModelFinding = { title, summary, evidence: anchor }
       const proposed = object(item?.suggestion)
       const startLine = proposed?.startLine
@@ -109,10 +133,13 @@ export async function analyzeReviewBehavior(
       if (status !== 'unclear' && anchor === null) continue
       assessed.set(id, { id, status, reason, evidence: anchor })
     }
-    return { status: 'completed', model, findings, criteria: criteria.map(({ id }) =>
+    return { status: 'completed', model, findings,
+      metrics: { requestMs, submittedFindings: parsed.findings.length, rejectedFindingEvidence, rejectedFindingFormat },
+      criteria: criteria.map(({ id }) =>
       assessed.get(id) ?? { id, status: 'unclear', reason: 'No supported assessment returned', evidence: null }) }
   } catch (err) {
     const note = err instanceof Error ? err.message : String(err)
-    return { status: 'unavailable', model, note, findings: [], criteria: unclear('Model assessment unavailable') }
+    return { status: 'unavailable', model, note, findings: [], criteria: unclear('Model assessment unavailable'),
+      ...(requestMs === undefined ? {} : { metrics: { requestMs } }) }
   }
 }

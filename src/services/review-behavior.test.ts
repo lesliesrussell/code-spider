@@ -62,11 +62,19 @@ test('reviews a planted reversed guard and rejects fabricated anchors and patche
       }
     })
     expect(analysis.status).toBe('completed')
+    expect(analysis.metrics).toMatchObject({
+      requestMs: expect.any(Number), submittedFindings: 3, rejectedFindingEvidence: 1, rejectedFindingFormat: 0,
+    })
     expect(analysis.findings).toHaveLength(2)
     expect(analysis.findings[0]?.suggestion).toMatchObject({ startLine: 2, original: '  if (stock > count) throw Error("low stock")' })
     expect(analysis.findings[1]?.suggestion).toBeUndefined()
     expect(analysis.criteria.map(item => item.status)).toEqual(['missing', 'unclear'])
     expect((await analyzeReviewBehavior(root, review, context)).criteria.map(item => item.status)).toEqual(['unclear', 'unclear'])
+    const unavailable = await analyzeReviewBehavior(root, review, context, 'fixture', async () => {
+      throw new Error('timed out')
+    })
+    expect(unavailable).toMatchObject({ status: 'unavailable', note: 'timed out', metrics: { requestMs: expect.any(Number) } })
+    expect(unavailable.metrics?.submittedFindings).toBeUndefined()
   } finally {
     db.close()
   }

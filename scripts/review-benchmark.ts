@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path'
+import type { BehavioralReview } from '../src/services/review-behavior'
 
-type Finding = { title: string; evidence: { path: string; line: number } }
 type Case = {
   name: string
   report: string
@@ -19,11 +19,23 @@ if (!Array.isArray(cases) || cases.length === 0) throw new Error('The manifest m
 const results = await Promise.all(cases.map(async ({ name, report, expected, verdicts }) => {
   const input = await Bun.file(resolve(dirname(manifest), report)).json() as {
     elapsedMs?: number
-    behavior: { status: string; model?: string; note?: string; findings: Finding[] }
+    indexMs?: number
+    base?: { indexRun: unknown }
+    worktree?: { indexRun: unknown }
+    callers?: unknown[]
+    tests?: unknown[]
+    behavior: BehavioralReview
   }
-  const { status, model, note, findings } = input.behavior
+  const { status, model, note, findings, metrics } = input.behavior
   if (!model || !['completed', 'unavailable'].includes(status)) throw new Error(`${name}: expected a model review report`)
-  const run = { name, model, elapsedMs: input.elapsedMs }
+  const run = {
+    name, model, elapsedMs: input.elapsedMs, indexMs: input.indexMs, metrics,
+    ...(input.base && input.worktree ? {
+      matchingIndexes: Boolean(input.base.indexRun && input.worktree.indexRun),
+      callerContext: Math.min(input.callers?.length ?? 0, 20),
+      testContext: Math.min(input.tests?.length ?? 0, 20),
+    } : {}),
+  }
   const expectedSet = new Set(expected)
   if (expectedSet.size !== expected.length) throw new Error(`${name}: duplicate expected IDs`)
   if (status === 'unavailable') {

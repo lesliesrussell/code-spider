@@ -1,6 +1,19 @@
 [
   {
     "id": "date-fns-interval-sort",
+    "indexedPaths": [
+      "/src/areIntervalsOverlapping/",
+      "/src/fp/areIntervalsOverlapping/",
+      "/src/fp/areIntervalsOverlappingWithOptions/",
+      "/src/fp/_lib/",
+      "/src/toDate/",
+      "/src/constructFrom/",
+      "/src/index.ts",
+      "/src/fp/index.ts",
+      "/src/types.ts",
+      "/tsconfig.json",
+      "/package.json"
+    ],
     "remote": "https://github.com/date-fns/date-fns.git",
     "base": "549e61b2f1f09b0526c3a29792a99683209a8d70",
     "head": "e79ddbff5aa85f92ff006a21e30766f3a581f8d1",
@@ -9,6 +22,19 @@
   },
   {
     "id": "date-fns-numeric-sort-control",
+    "indexedPaths": [
+      "/src/areIntervalsOverlapping/",
+      "/src/fp/areIntervalsOverlapping/",
+      "/src/fp/areIntervalsOverlappingWithOptions/",
+      "/src/fp/_lib/",
+      "/src/toDate/",
+      "/src/constructFrom/",
+      "/src/index.ts",
+      "/src/fp/index.ts",
+      "/src/types.ts",
+      "/tsconfig.json",
+      "/package.json"
+    ],
     "remote": "https://github.com/date-fns/date-fns.git",
     "base": "a49902e17c89f84642c30e52bc8d67d56dbe6afe",
     "head": "9ac551ce5c4f87b298c75cc961f50f9019b3f38b",
@@ -17,6 +43,17 @@
   },
   {
     "id": "node-string-view",
+    "indexedPaths": [
+      "/src/inspector_js_api.cc",
+      "/src/inspector_js_api.h",
+      "/src/node_buffer.cc",
+      "/src/node_buffer.h",
+      "/src/string_bytes.cc",
+      "/src/string_bytes.h",
+      "/test/parallel/test-buffer-alloc.js",
+      "/test/parallel/test-buffer-from.js",
+      "/test/common/"
+    ],
     "remote": "https://github.com/nodejs/node.git",
     "directories": ["src"],
     "base": "5633c62219e199baac833e8862d60333d85dc3d3",
@@ -26,6 +63,17 @@
   },
   {
     "id": "node-revert-control",
+    "indexedPaths": [
+      "/src/inspector_js_api.cc",
+      "/src/inspector_js_api.h",
+      "/src/node_buffer.cc",
+      "/src/node_buffer.h",
+      "/src/string_bytes.cc",
+      "/src/string_bytes.h",
+      "/test/parallel/test-buffer-alloc.js",
+      "/test/parallel/test-buffer-from.js",
+      "/test/common/"
+    ],
     "remote": "https://github.com/nodejs/node.git",
     "directories": ["src"],
     "base": "7fa2a134af35fb794f7e618d823b3df38b104719",
