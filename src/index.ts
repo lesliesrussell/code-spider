@@ -53,7 +53,8 @@ Commands:
                                        Export a report
   review [--base <ref>] [--format md] [--run-tests]
                                        Review worktree changes and optionally run configured related tests
-                                       --model <ollama-model> adds behavioral review; --issue <ids> links Beads criteria
+                                       --model <model> adds behavioral review (Ollama tag or gemini/<id>)
+                                       --issue <ids> links Beads criteria
   intelligence scan [--category <c>]   Run intelligence analyzers, list findings
                                        (reachability|cycles|duplication|hotspots|architecture|correctness|quality)
   intelligence cycles                  Detect circular dependencies in the import graph

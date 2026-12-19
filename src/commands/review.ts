@@ -21,7 +21,7 @@ export default async function run(ctx: CliContext): Promise<void> {
       (threadPath !== undefined && typeof threadPath !== 'string') ||
       [model, issue, description].some(value => value !== undefined && typeof value !== 'string') ||
       (source !== undefined && (format !== 'md' || sourceUrl?.protocol !== 'https:' || sourceUrl.username || sourceUrl.password))) {
-    console.error('Usage: code-spider review [--base <ref>] [--model <ollama-model>] [--issue <ids>] [--run-tests] [--json | --format md]')
+    console.error('Usage: code-spider review [--base <ref>] [--model <model>] [--issue <ids>] [--run-tests] [--json | --format md]')
     process.exit(1)
   }
   const db = openDb(ctx.dbPath)

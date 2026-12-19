@@ -1,36 +1,12 @@
 // code-spider-403
 // Ollama defaults to localhost:11434. CODE_SPIDER_OLLAMA_URL can override it.
+import { reviewFormat } from './review-format'
 import { debugLog } from '../utils/debug'
 
 export const EMBEDDING_MODEL = 'nomic-embed-text'
 
 function baseUrl(): string {
   return process.env['CODE_SPIDER_OLLAMA_URL'] ?? 'http://localhost:11434'
-}
-
-const reviewEvidence = {
-  type: 'object', required: ['path', 'line', 'quote'],
-  properties: { path: { type: 'string' }, line: { type: 'integer' }, quote: { type: 'string' } },
-}
-const reviewFormat = {
-  type: 'object', required: ['findings', 'criteria'],
-  properties: {
-    findings: { type: 'array', items: {
-      type: 'object', required: ['title', 'summary', 'evidence'],
-      properties: {
-        title: { type: 'string' }, summary: { type: 'string' }, evidence: reviewEvidence,
-        suggestion: { type: 'object', required: ['startLine', 'endLine', 'replacement'],
-          properties: { startLine: { type: 'integer' }, endLine: { type: 'integer' }, replacement: { type: 'string' } } },
-      },
-    } },
-    criteria: { type: 'array', items: {
-      type: 'object', required: ['id', 'status', 'reason'],
-      properties: {
-        id: { type: 'integer' }, status: { enum: ['addressed', 'missing', 'unclear'] },
-        reason: { type: 'string' }, evidence: reviewEvidence,
-      },
-    } },
-  },
 }
 
 export async function requestReviewAnalysis(model: string, system: string, input: string): Promise<unknown> {

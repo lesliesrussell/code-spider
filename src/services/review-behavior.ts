@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path'
+import { requestGeminiReview } from '../adapters/gemini'
 import { requestReviewAnalysis } from '../adapters/ollama'
 import { captureReviewSnapshot, readReviewSource } from '../adapters/review-git'
 import type { loadReviewContext } from './review-context'
@@ -41,7 +42,9 @@ const short = (value: unknown, max: number): string => typeof value === 'string'
 
 export async function analyzeReviewBehavior(
   repoRoot: string, review: Review, context: Context, model?: string,
-  request: typeof requestReviewAnalysis = requestReviewAnalysis,
+  request: typeof requestReviewAnalysis = (selected, system, input) => selected.startsWith('gemini/')
+    ? requestGeminiReview(selected.slice('gemini/'.length), system, input)
+    : requestReviewAnalysis(selected, system, input),
 ): Promise<BehavioralReview> {
   const criteria = context.issues.flatMap(issue => issue.criteria)
   const unclear = (reason: string): Assessment[] => criteria.map(({ id }) => ({ id, status: 'unclear', reason, evidence: null }))

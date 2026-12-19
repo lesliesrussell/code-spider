@@ -28,6 +28,21 @@ unclear. Addressed and missing verdicts require source evidence. Reviews
 without a model mark available criteria unclear. Linked issues require access
 to the repository's Beads store, including on GitHub Actions.
 
+### Gemini
+
+Use the `gemini/` prefix to opt into Google-hosted behavioral review. Set `GEMINI_API_KEY` or point `GEMINI_API_KEY_FILE` at a file containing
+the key as plain text.
+
+```sh
+GEMINI_API_KEY_FILE=~/.config/gemini/api-key \
+  code-spider review --base origin/main --model gemini/gemini-3.8-flash --format md
+```
+
+Gemini receives the same bounded patch, repository guidance, linked issue text,
+and graph context used for behavioral review. Google says it may use free-tier
+inputs and outputs to improve its products. Use public, non-sensitive changes
+with the free tier. [Gemini API terms](https://aistudio.google.com/docs/terms#data-use-unpaid)
+
 ## GitHub
 
 On an open same-repository PR, a repository owner, organization member, or

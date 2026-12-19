@@ -1,0 +1,121 @@
+{
+  "provider": "Gemini Developer API",
+  "tier": "free-tier evaluation",
+  "mode": "indexed",
+  "results": [
+    {
+      "model": "gemini/gemini-3.8-flash",
+      "completed": 2,
+      "unavailable": 3,
+      "caught": 1,
+      "missed": 0,
+      "unscored": 2,
+      "noise": 0,
+      "duplicates": 0,
+      "precision": 1,
+      "recall": 1,
+      "endToEndRecall": 0.3333333333333333,
+      "cases": [
+        {
+          "name": "date-fns-interval-sort",
+          "model": "gemini/gemini-3.8-flash",
+          "elapsedMs": 56166,
+          "indexMs": 6914,
+          "metrics": {
+            "requestMs": 55973,
+            "submittedFindings": 1,
+            "rejectedFindingEvidence": 0,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 1,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "date-fns-numeric-sort-control",
+          "model": "gemini/gemini-3.8-flash",
+          "elapsedMs": 107452,
+          "indexMs": 6955,
+          "metrics": {
+            "requestMs": 107269,
+            "submittedFindings": 0,
+            "rejectedFindingEvidence": 0,
+            "rejectedFindingFormat": 0
+          },
+          "matchingIndexes": true,
+          "callerContext": 2,
+          "testContext": 0,
+          "status": "completed",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-string-view",
+          "model": "gemini/gemini-3.8-flash",
+          "elapsedMs": 70683,
+          "indexMs": 24019,
+          "metrics": {
+            "requestMs": 70404
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "unavailable",
+          "note": "Gemini returned HTTP 503",
+          "unscored": 1,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "node-revert-control",
+          "model": "gemini/gemini-3.8-flash",
+          "elapsedMs": 23450,
+          "indexMs": 23619,
+          "metrics": {
+            "requestMs": 23197
+          },
+          "matchingIndexes": true,
+          "callerContext": 0,
+          "testContext": 0,
+          "status": "unavailable",
+          "note": "Gemini returned HTTP 503",
+          "unscored": 0,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        },
+        {
+          "name": "code-spider-lsp-pipe",
+          "model": "gemini/gemini-3.8-flash",
+          "elapsedMs": 1641,
+          "indexMs": 70930,
+          "metrics": {
+            "requestMs": 1366
+          },
+          "matchingIndexes": true,
+          "callerContext": 17,
+          "testContext": 20,
+          "status": "unavailable",
+          "note": "Gemini returned HTTP 503",
+          "unscored": 1,
+          "caught": 0,
+          "missed": [],
+          "noise": 0,
+          "duplicates": 0
+        }
+      ]
+    }
+  ]
+}
