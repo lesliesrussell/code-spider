@@ -17,7 +17,7 @@ export function findingComparisonMessage(reason: string | null): string {
 function inline(value: string): string {
   return value.replace(/[\r\n]/g, ' ').slice(0, 300)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/[\\`*_{}\[\]()#!|~]/g, '\\$&')
+    .replace(/@/g, '@\u200b').replace(/[\\`*_{}\[\]()#!|~]/g, '\\$&')
 }
 
 export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResults?: ReviewTestResult[],
@@ -100,9 +100,13 @@ export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResult
     }
     if (behavior.status === 'completed') {
       section(`Behavioral review (${inline(behavior.model ?? '')})`, behavior.findings, finding => {
-        const proposal = finding.suggestion
-          ? ` · Suggested replacement on lines ${finding.suggestion.startLine}–${finding.suggestion.endLine}: ${inline(finding.suggestion.replacement)}` : ''
-        return `${sourceLink(finding.evidence.path, finding.evidence.line)} · **${inline(finding.title)}** · ${inline(finding.summary)}${proposal}`
+        const summary = `${sourceLink(finding.evidence.path, finding.evidence.line)} · **${inline(finding.title)}** · ${inline(finding.summary)}`
+        if (!finding.suggestion) return summary
+        const { startLine, endLine, replacement } = finding.suggestion
+        if (replacement.length === 0) return `${summary} · Suggested deletion of lines ${startLine}–${endLine}`
+        const fence = '`'.repeat(Math.max(3, ...[...replacement.matchAll(/`+/g)].map(match => match[0].length + 1)))
+        return [summary, '', `  Suggested replacement on lines ${startLine}–${endLine}`, `  ${fence}`,
+          ...replacement.split('\n').map(line => `  ${line}`), `  ${fence}`].join('\n')
       })
       if (context.patchTruncated) lines.push('', 'Model context used a truncated diff.')
     } else if (behavior.status === 'unavailable') {

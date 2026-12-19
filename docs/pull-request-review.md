@@ -39,3 +39,52 @@ Set the repository Actions variable `CODE_SPIDER_REVIEW_GATE` to `true` to
 enable the **Code Spider regression gate** check on same-repository PR events.
 It fails on newly introduced high-confidence errors or when the full scans
 cannot be compared. To block merges, require the check in your branch rules.
+
+### Behavioral findings on pull requests
+
+Set the Actions variable `CODE_SPIDER_REVIEW_MODEL` to a local Ollama model
+tag such as `qwen3.5:4b` to enable behavioral review for same-repository PRs.
+A manual run can override the tag through its `model` input. The GitHub-hosted
+runner starts a loopback-only Ollama container for that job and downloads the
+model. Keep the variable unset for deterministic reviews only.
+
+Validated behavioral findings appear in the walkthrough. Up to three findings
+on changed diff lines also get model-labeled inline comments. Suggested
+replacements are shown in the walkthrough for manual review. The regression
+gate still uses the deterministic scan. Model startup or analysis failures
+leave the deterministic report available.
+
+Use 👍 or 👎 on a behavioral inline comment to indicate whether it was useful.
+To summarize those reactions, run:
+
+```sh
+bun scripts/review-feedback.ts owner/repo 123
+```
+
+The script needs an authenticated GitHub CLI with read access to the PR. It
+reports vote counts and how many published findings received feedback. The
+counts reflect voluntary feedback and measure perceived usefulness.
+
+### Benchmark review quality
+
+Save a JSON report from `code-spider review --json --model <tag> --base <ref>`
+for each fixed base and head you want to evaluate. Record the known bugs before
+reading the output. Then label every reported behavioral finding in a manifest:
+
+```json
+[
+  {
+    "name": "inventory guard regression",
+    "report": "inventory-report.json",
+    "expected": ["reversed-guard"],
+    "verdicts": [{ "finding": 0, "matches": "reversed-guard" }]
+  }
+]
+```
+
+Finding indices are zero-based in `behavior.findings`. Use
+`{"finding": 1, "noise": true}` for irrelevant or incorrect findings. Include
+clean changes with an empty `expected` array to measure unnecessary comments.
+Run `bun scripts/review-benchmark.ts manifest.json` to report precision, recall,
+missed expected bugs, noise, and duplicate reports. Keep the same cases and
+labeling standard when comparing models or prompt revisions.

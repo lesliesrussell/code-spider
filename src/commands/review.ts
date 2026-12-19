@@ -27,11 +27,11 @@ export default async function run(ctx: CliContext): Promise<void> {
   const db = openDb(ctx.dbPath)
   try {
     const review = db.transaction(() => reviewChanges(db, ctx.repoRoot, base))()
-    if (typeof threadPath === 'string') writeFileSync(threadPath, JSON.stringify(buildThreadReport(review)))
     const ids = typeof issue === 'string' ? issue.split(',').map(id => id.trim()) : []
     if (typeof description === 'string') ids.push(...linkedReviewIssues(readFileSync(description, 'utf8')))
     const context = loadReviewContext(ctx.repoRoot, review, ids, typeof model === 'string')
     const behavior = await analyzeReviewBehavior(ctx.repoRoot, review, context, typeof model === 'string' ? model : undefined)
+    if (typeof threadPath === 'string') writeFileSync(threadPath, JSON.stringify(buildThreadReport(review, behavior)))
     const testResults = ctx.flags['run-tests'] === true
       ? await runReviewTests(ctx.repoRoot, review.tests.map(test => test.path)) : undefined
     if (ctx.json) {

@@ -67,6 +67,7 @@ test('inline publisher deduplicates owned findings and marks cleared findings on
   const previous = '1111111111111111'
   const fixed = '2222222222222222'
   const newFinding = '3333333333333333'
+  const modelFinding = '4444444444444444'
   writeFileSync(join(root, 'gh'), `#!/usr/bin/env bun
 import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
@@ -85,13 +86,22 @@ else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.s
     thread('4984550599', fixed, 'github-actions'),
     thread('13', fixed, 'reviewer'),
     thread('14', fixed, 'github-actions', '123abc'),
+    {
+      isResolved: false, comments: { nodes: [{ fullDatabaseId: '15', author: { login: 'github-actions' },
+        body: '<!-- code-spider-behavior:5555555555555555:abcdef -->' }] },
+    },
   ].map(item => JSON.stringify(item)).join('\n')
-  const publish = (comparable: boolean, actualHead: string) => {
+  const publish = (comparable: boolean, actualHead: string, withModel = false) => {
     writeFileSync(reportPath, JSON.stringify({
       comparable, base: 'abcdef', head: 'second', present: [previous, newFinding],
       candidates: [previous, newFinding].map(fingerprint => ({
         fingerprint, title: 'Layer violation', summary: 'Use the sanctioned dependency', path: 'src/main.ts', line: 4,
       })),
+      ...(withModel ? {
+        candidates: [],
+        modelCandidates: [{ fingerprint: modelFinding, title: 'Reversed guard', summary: 'See @reviewer',
+          path: 'src/main.ts', line: 4 }],
+      } : {}),
     }))
     return Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', script], {
       env: {
@@ -115,6 +125,13 @@ else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.s
   expect(publish(false, 'second').exitCode).toBe(0)
   expect(publish(true, 'third').exitCode).toBe(0)
   expect(readFileSync(state, 'utf8').trim().split('\n')).toEqual(output)
+  expect(publish(false, 'second', true).exitCode).toBe(0)
+  const withModel = readFileSync(state, 'utf8').trim().split('\n')
+  expect(withModel).toHaveLength(output.length + 1)
+  const modelComment = JSON.parse(withModel.at(-1)!).payload.comments[0]
+  expect(modelComment.body).toContain(`<!-- code-spider-behavior:${modelFinding}:abcdef -->`)
+  expect(modelComment.body).toContain('model-generated')
+  expect(modelComment.body).not.toContain('@reviewer')
 })
 
 test('PR review requests dispatch only for open same-repository pull requests', () => {

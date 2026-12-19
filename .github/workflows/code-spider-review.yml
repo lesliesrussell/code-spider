@@ -9,6 +9,10 @@ on:
         description: Re-review this same-repository pull request number
         type: string
         required: false
+      model:
+        description: Ollama model for this advisory run (e.g. qwen3.5:4b)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -132,22 +136,47 @@ jobs:
           fi
           cat "$REVIEW_DIR/base-analysis.log" "$REVIEW_DIR/head-analysis.log"
 
+      - name: Start the advisory review model
+        id: model
+        if: (needs.target.outputs.publish == 'true' || github.event_name == 'workflow_dispatch' && inputs.pull_request == '') && (inputs.model != '' || vars.CODE_SPIDER_REVIEW_MODEL != '')
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          REVIEW_MODEL: ${{ inputs.model || vars.CODE_SPIDER_REVIEW_MODEL }}
+        run: |
+          [[ "$REVIEW_MODEL" =~ ^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,100}$ ]]
+          [[ "$REVIEW_MODEL" != *-cloud && "$REVIEW_MODEL" != *:cloud ]]
+          docker run --detach --name code-spider-ollama --publish 127.0.0.1:11434:11434 ollama/ollama
+          curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:11434/api/version > /dev/null
+          docker exec code-spider-ollama ollama pull "$REVIEW_MODEL"
+          echo "name=$REVIEW_MODEL" >> "$GITHUB_OUTPUT"
+
       - name: Publish advisory review summary
         id: summary
         if: always()
         env:
           REVIEW_HEAD_SHA: ${{ needs.target.outputs.head }}
           DESCRIPTION_FILE: ${{ steps.description.outputs.file }}
+          REVIEW_MODEL: ${{ steps.model.outputs.name }}
+          MODEL_OUTCOME: ${{ steps.model.outcome }}
+          CODE_SPIDER_OLLAMA_URL: http://127.0.0.1:11434
         run: |
           context_flags=()
           if [[ -n "$DESCRIPTION_FILE" ]]; then
             context_flags=(--description-file "$DESCRIPTION_FILE")
           fi
+          if [[ -n "$REVIEW_MODEL" ]]; then
+            context_flags+=(--model "$REVIEW_MODEL")
+          fi
           if [[ -n "${REVIEW_BASE:-}" && -x dist/code-spider ]] &&
              dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md \
                --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" --run-tests \
                --thread-data "$REVIEW_DIR/threads.json" "${context_flags[@]}" > "$REVIEW_DIR/review.md"; then
+            if [[ "$MODEL_OUTCOME" == failure ]]; then
+              printf '\nBehavioral review unavailable. The runner could not prepare the model.\n' >> "$REVIEW_DIR/review.md"
+            fi
             cat "$REVIEW_DIR/review.md" >> "$GITHUB_STEP_SUMMARY"
+            jq -c '{head, comparable, modelStatus, behavioralCandidates: ((.modelCandidates // []) | length)}' "$REVIEW_DIR/threads.json"
             echo "report=$REVIEW_DIR/review.md" >> "$GITHUB_OUTPUT"
             echo "threads=$REVIEW_DIR/threads.json" >> "$GITHUB_OUTPUT"
           else
@@ -215,8 +244,8 @@ jobs:
           PR_HEAD: ${{ needs.target.outputs.head }}
         run: |
           report="$RUNNER_TEMP/advisory-review/threads.json"
-          if ! jq -e --arg head "$PR_HEAD" '.comparable and .head == $head' "$report" > /dev/null; then
-            echo 'No comparable scan for this head. Leaving inline threads unchanged.'
+          if ! jq -e --arg head "$PR_HEAD" '.head == $head and (.comparable or ((.modelCandidates // []) | length > 0))' "$report" > /dev/null; then
+            echo 'No comparable scan or behavioral findings for this head. Leaving inline threads unchanged.'
             exit 0
           fi
           endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
@@ -244,7 +273,7 @@ jobs:
             --jq '.data.repository.pullRequest.reviewThreads.nodes[]' |
             jq -s '[.[] | . as $thread | .comments.nodes[0] |
               select(.author.login == "github-actions" or .author.login == "github-actions[bot]") |
-              (.body | capture("^<!-- code-spider-finding:(?<fingerprint>[0-9a-f]{16}):(?<base>[0-9a-f]+) -->")) +
+              (.body | capture("^<!-- code-spider-(?<kind>finding|behavior):(?<fingerprint>[0-9a-f]{16}):(?<base>[0-9a-f]+) -->")) +
               {id: (.fullDatabaseId | tostring), body, resolved: $thread.isResolved}]' > "$threads"
           if [[ $(gh api "$endpoint" --jq .head.sha) != "$PR_HEAD" ]]; then
             echo 'The pull request head changed while loading threads. Skipping inline publication.'
@@ -253,11 +282,15 @@ jobs:
 
           body=$(mktemp)
           jq --slurpfile threads "$threads" '
-            . as $report | ($threads[0] | map(.fingerprint)) as $existing |
+            def safe: @html | split("@") | join("@\u200b");
+            . as $report | ($threads[0] | map(.kind + ":" + .fingerprint)) as $existing |
             {commit_id: .head, event: "COMMENT", body: "Code Spider advisory findings", comments:
-              [.candidates[] | select(.fingerprint as $fp | $existing | index($fp) | not) |
-                {path, line, side: "RIGHT", body: ("<!-- code-spider-finding:" + .fingerprint + ":" + $report.base + " -->\n\n**" +
-                  (.title | @html) + "**\n\n" + (.summary | @html))}]}' "$report" > "$body"
+              [((.candidates // [])[] | . + {kind: "finding"}), ((.modelCandidates // [])[] | . + {kind: "behavior"}) |
+                select((.kind + ":" + .fingerprint) as $key | $existing | index($key) | not) |
+                {path, line, side: "RIGHT", body: ("<!-- code-spider-" + .kind + ":" + .fingerprint + ":" + $report.base + " -->\n\n" +
+                  (if .kind == "behavior" then "**Behavioral review · model-generated**\n\n" else "" end) +
+                  "**" + (.title | safe) + "**\n\n" + (.summary | safe) +
+                  (if .kind == "behavior" then "\n\nReact with 👍 if useful or 👎 if incorrect or unhelpful." else "" end))}]}' "$report" > "$body"
           if jq -e '.comments | length > 0' "$body" > /dev/null; then
             gh api --method POST "$endpoint/reviews" --input "$body" --jq .html_url
           fi
@@ -268,7 +301,8 @@ jobs:
             jq '{body}' <<< "$update" > "$body"
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/comments/$comment_id" --input "$body" --jq .html_url
           done < <(jq -c --arg marker "$status_marker" --slurpfile report "$report" '
-            $report[0] as $current | .[] | select(.resolved | not) | select(.base == $current.base) |
+            $report[0] as $current | .[] | select($current.comparable and .kind == "finding") |
+            select(.resolved | not) | select(.base == $current.base) |
             select(.id | test("^[0-9]+$")) |
             (.body | split("\n\n" + $marker)) as $parts |
             (.fingerprint as $fp | $current.present | index($fp) == null) as $cleared |

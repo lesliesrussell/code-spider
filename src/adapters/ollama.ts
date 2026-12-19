@@ -1,8 +1,5 @@
 // code-spider-403
-// Embed-only ollama client. Local-first: talks to the user's own ollama at
-// localhost:11434 (CODE_SPIDER_OLLAMA_URL overrides). Fail-soft per design
-// constraints — any failure returns null and the caller degrades to
-// structural signals; nothing here may throw into a command.
+// Ollama defaults to localhost:11434. CODE_SPIDER_OLLAMA_URL can override it.
 import { debugLog } from '../utils/debug'
 
 export const EMBEDDING_MODEL = 'nomic-embed-text'
@@ -43,7 +40,7 @@ export async function requestReviewAnalysis(model: string, system: string, input
     body: JSON.stringify({ model, stream: false, think: false, format: reviewFormat, options: { temperature: 0, num_ctx: 32768 },
       messages: [{ role: 'system', content: `${system}\nReturn JSON matching this schema: ${JSON.stringify(reviewFormat)}` },
         { role: 'user', content: input }] }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(240_000),
   })
   if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}`)
   const payload = await response.json() as { message?: { content?: string } }
