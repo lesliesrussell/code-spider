@@ -109,6 +109,17 @@ flows:
     - "argparse\.ArgumentParser"
 ```
 
+## Pull request review
+
+Compare your checkout with a Git base using `code-spider review --base HEAD`.
+Matching indexes add caller and test context. Full scans on both snapshots
+enable finding comparisons. Behavioral review is opt-in through a local
+Ollama model or Google Gemini. Gemini sends review context to Google.
+
+See the [review guide](docs/pull-request-review.md) for setup, data handling,
+and GitHub Actions options, and the [benchmark](benchmarks/review/README.md)
+for measured results.
+
 ## Intelligence Findings
 
 A static-analysis suite over the index: every claim is a *finding* with a

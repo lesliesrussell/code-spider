@@ -69,5 +69,6 @@ nomic-embed-text; see `code-spider doctor`).
   tools fall back to the newest run that has them and say so.
 
 For behavioral review, pass an Ollama tag or `gemini/<id>` as `model`. Use `issue` for
-comma-separated Beads IDs. See [pull request review](pull-request-review.md)
+comma-separated Beads IDs. For Gemini, configure `GEMINI_API_KEY` or
+`GEMINI_API_KEY_FILE` in the MCP server process environment. See [pull request review](pull-request-review.md)
 for how review evidence and acceptance criteria are handled.

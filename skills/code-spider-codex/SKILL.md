@@ -138,3 +138,11 @@ When using `code-spider`, summarize:
 - semantic limitations when analyzers are missing or unproductive
 
 Prefer exact command examples the user can reuse.
+
+## Review changes
+
+Use `code-spider review --base HEAD --json` to review worktree changes. Matching
+indexes supply caller and test context. Pass an Ollama tag to `--model` for
+local behavioral review. An explicit `gemini/<id>` model sends review context
+to Google. Use public, non-sensitive changes with the Gemini free tier.
+See the [pull request review guide](../../docs/pull-request-review.md).

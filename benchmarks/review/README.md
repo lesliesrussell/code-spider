@@ -104,8 +104,7 @@ The indexed run completed 10 of 10 requests. The patch-only run completed 9 of
 or availability effect from indexing. The citation rejection totals do not
 establish which rejected proposals were semantically correct.
 
-Keep hosted behavioral review opt-in. A stronger model can be compared on the
-same pinned cases using the current prompt and citation validator.
+Hosted behavioral review remains opt-in.
 
 ## Gemini free-tier comparison
 
@@ -114,7 +113,7 @@ Run the same indexed cases with the explicit Gemini model selector:
 ```sh
 GEMINI_API_KEY_FILE=~/.config/gemini/api-key \
   bun scripts/run-review-benchmark.ts --indexed /tmp/spider-review-gemini \
-  gemini/gemini-3.8-flash gemini/gemini-3.5-flash-lite
+  gemini/gemini-3.8-flash
 ```
 
 The comparison uses the original review prompt, structured schema, and source
@@ -125,8 +124,9 @@ pinned public cases were sent.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Gemini 3.8 Flash | 2/5 | 1/3 | 2 | 0 | 0/1 |
 
-Gemini caught the numeric interval sorting regression with a valid citation and
-reported no issue on its fix. Those requests took 56 and 107 seconds. Google
+Gemini caught the numeric interval sorting regression with a valid citation
+using the same indexed case, prompt, and validator as the local models. It
+reported no issue on the fix. Those requests took 56 and 107 seconds. Google
 returned HTTP 503 on both Node.js cases and the Code Spider case. HTTP 429 is
 Gemini's documented quota response. The Flash-Lite run was stopped during index
 preparation before sending any requests. [Benchmark data](gemini-results.json) ·

@@ -196,7 +196,7 @@ code-spider intelligence dupes
 code-spider intelligence hotspots
 code-spider intelligence arch
 code-spider intelligence explain <finding-id>
-code-spider review [--base <ref>] [--run-tests] [--json | --format md]
+code-spider review [--base <ref>] [--model <model>] [--issue <ids>] [--run-tests] [--json | --format md]
 ```
 
 All honor global `--json`, `--repo`, `--db`. `explain` surfaces evidence rows for a
@@ -228,7 +228,8 @@ snapshot.
 The repository's **Code Spider review** GitHub Actions workflow compares a
 pull request's head with its merge base and publishes a Markdown report in
 the run summary. New findings are listed alongside impacted callers and tests.
-Manual runs compare the selected branch tip with its first parent. The
+Manual runs can target an open same-repository PR by number. A manual run
+without a PR number compares the selected branch tip with its first parent. The
 analysis job uses read-only repository permissions. On same-repository PRs,
 a separate publisher creates or updates one advisory comment with links to
 the reviewed commit. Fork PRs still receive the Actions summary.
@@ -239,6 +240,10 @@ scan against the same base clears a finding, Code Spider updates its original
 comment. The default integration token keeps the GitHub thread open for a
 reviewer to resolve. Existing debt and evidence outside the diff stay out of
 inline comments.
+
+Behavioral review can use Ollama or Gemini through the CLI and MCP. The
+bundled GitHub workflow uses Ollama for its opt-in behavioral review. See the
+[current review guide](pull-request-review.md) for setup and data handling.
 
 Use `--run-tests` to execute impacted tests via repository-configured commands.
 Code Spider assigns each test to the first matching runner and appends the

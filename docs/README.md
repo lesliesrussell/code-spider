@@ -1,4 +1,12 @@
-# code-spider design docs
+# Code Spider documentation
+
+## Current guides
+
+- [Pull request review](pull-request-review.md) covers local review, Ollama, Gemini, and GitHub Actions.
+- [MCP server](mcp-server.md) covers agent setup and review arguments.
+- [Behavioral review benchmark](../benchmarks/review/README.md) covers the cases, scoring, and results.
+
+## Design history
 
 These documents were deleted in commit `5bf0c3d` ("cleaning up the trash") and
 restored from `5bf0c3d^` under [code-spider-4v5]. They capture the original

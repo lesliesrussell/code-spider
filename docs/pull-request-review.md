@@ -9,13 +9,15 @@ VS Code exposes the same local command through **Tasks: Run Task** →
 
 ## Behavioral review and acceptance criteria
 
+Behavioral review is opt-in through `--model`. An Ollama tag uses the configured
+Ollama server. A `gemini/<id>` selector uses the Gemini API.
+
 ```sh
 code-spider review --base origin/main --model qwen3.5:4b --issue code-spider-abc --format md
 ```
 
-The model name must be available on your Ollama server. Code Spider sends the
-selected patch, indexed caller and test context, applicable ancestor
-`AGENTS.md` guides, and linked criteria to the configured Ollama endpoint.
+Code Spider sends the selected patch, indexed caller and test context, applicable
+ancestor `AGENTS.md` guides, and linked criteria to the selected model endpoint.
 If the patch exceeds the review budget, the report indicates that it was
 truncated. Findings must cite current source lines. Review any suggested
 replacement before applying it yourself.
@@ -30,8 +32,9 @@ to the repository's Beads store, including on GitHub Actions.
 
 ### Gemini
 
-Use the `gemini/` prefix to opt into Google-hosted behavioral review. Set `GEMINI_API_KEY` or point `GEMINI_API_KEY_FILE` at a file containing
-the key as plain text.
+Use the `gemini/` prefix to opt into Google-hosted behavioral review. Set
+`GEMINI_API_KEY` or point `GEMINI_API_KEY_FILE` at a plain-text key file. The
+process executing the CLI or MCP server needs access to the credential.
 
 ```sh
 GEMINI_API_KEY_FILE=~/.config/gemini/api-key \
@@ -59,6 +62,9 @@ cannot be compared. To block merges, require the check in your branch rules.
 
 Set the Actions variable `CODE_SPIDER_REVIEW_MODEL` to a local Ollama model
 tag such as `qwen3.5:4b` to enable behavioral review for same-repository PRs.
+Gemini is available through the CLI and MCP. The bundled Actions workflow
+uses Ollama for model-based review.
+
 A manual run can override the tag through its `model` input. The GitHub-hosted
 runner starts a loopback-only Ollama container for that job and downloads the
 model. Keep the variable unset for deterministic reviews only.
