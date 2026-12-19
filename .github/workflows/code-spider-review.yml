@@ -146,8 +146,13 @@ jobs:
         run: |
           [[ "$REVIEW_MODEL" =~ ^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,100}$ ]]
           [[ "$REVIEW_MODEL" != *-cloud && "$REVIEW_MODEL" != *:cloud ]]
-          docker run --detach --name code-spider-ollama --publish 127.0.0.1:11434:11434 ollama/ollama
-          curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:11434/api/version > /dev/null
+          docker run --detach --name code-spider-ollama --publish 127.0.0.1:11434:11434 \
+            ollama/ollama@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+          if ! curl --fail --silent --show-error --max-time 3 --retry 20 --retry-delay 1 --retry-all-errors \
+            http://127.0.0.1:11434/api/version > /dev/null; then
+            docker logs code-spider-ollama
+            exit 1
+          fi
           docker exec code-spider-ollama ollama pull "$REVIEW_MODEL"
           echo "name=$REVIEW_MODEL" >> "$GITHUB_OUTPUT"
 
