@@ -1,0 +1,32 @@
+name: Request a Code Spider review
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  request:
+    name: Dispatch advisory review
+    if: >-
+      github.event.issue.pull_request != null && github.event.comment.body == '/code-spider review' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+      github.event.comment.user.type == 'User'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Request review of an open same-repository PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .head.repo.full_name == $repo' <<< "$pr" > /dev/null; then
+            echo 'Review requests apply to open same-repository pull requests.'
+            exit 0
+          fi
+          gh workflow run code-spider-review.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f "pull_request=$PR_NUMBER"

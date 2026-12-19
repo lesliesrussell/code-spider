@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, lstatSync, openSync, readFileSync, readlinkSync, readSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { closeSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync } from 'node:fs'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { debugLog } from '../utils/debug'
 
 export interface ReviewSnapshot {
@@ -103,7 +103,11 @@ export function readReviewSource(repoRoot: string, path: string, commit?: string
   try {
     if (commit !== undefined) return git(repoRoot, ['show', `${commit}:${path}`])
     const fullPath = resolve(repoRoot, path)
-    return lstatSync(fullPath).isFile() ? readFileSync(fullPath, 'utf8') : null
+    if (!lstatSync(fullPath).isFile()) return null
+    const source = realpathSync(fullPath)
+    const local = relative(realpathSync(repoRoot), source)
+    if (isAbsolute(local) || local === '..' || local.startsWith(`..${sep}`)) return null
+    return readFileSync(source, 'utf8')
   } catch {
     return null
   }
@@ -122,4 +126,9 @@ export function reviewChangedLines(repoRoot: string, base: string, change: Chang
     before: [Number(match[1]), Number(match[2] ?? 1)],
     after: [Number(match[3]), Number(match[4] ?? 1)],
   }))
+}
+
+export function readReviewPatch(repoRoot: string, base: string, paths: string[]): string {
+  if (paths.length === 0) return ''
+  return git(repoRoot, ['diff', '--unified=3', '--find-renames', '--no-color', '--no-ext-diff', '--no-textconv', base, '--', ...paths])
 }

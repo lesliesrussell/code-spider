@@ -11,6 +11,46 @@ function baseUrl(): string {
   return process.env['CODE_SPIDER_OLLAMA_URL'] ?? 'http://localhost:11434'
 }
 
+const reviewEvidence = {
+  type: 'object', required: ['path', 'line', 'quote'],
+  properties: { path: { type: 'string' }, line: { type: 'integer' }, quote: { type: 'string' } },
+}
+const reviewFormat = {
+  type: 'object', required: ['findings', 'criteria'],
+  properties: {
+    findings: { type: 'array', items: {
+      type: 'object', required: ['title', 'summary', 'evidence'],
+      properties: {
+        title: { type: 'string' }, summary: { type: 'string' }, evidence: reviewEvidence,
+        suggestion: { type: 'object', required: ['startLine', 'endLine', 'replacement'],
+          properties: { startLine: { type: 'integer' }, endLine: { type: 'integer' }, replacement: { type: 'string' } } },
+      },
+    } },
+    criteria: { type: 'array', items: {
+      type: 'object', required: ['id', 'status', 'reason'],
+      properties: {
+        id: { type: 'integer' }, status: { enum: ['addressed', 'missing', 'unclear'] },
+        reason: { type: 'string' }, evidence: reviewEvidence,
+      },
+    } },
+  },
+}
+
+export async function requestReviewAnalysis(model: string, system: string, input: string): Promise<unknown> {
+  const response = await fetch(`${baseUrl()}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, stream: false, think: false, format: reviewFormat, options: { temperature: 0, num_ctx: 32768 },
+      messages: [{ role: 'system', content: `${system}\nReturn JSON matching this schema: ${JSON.stringify(reviewFormat)}` },
+        { role: 'user', content: input }] }),
+    signal: AbortSignal.timeout(120_000),
+  })
+  if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}`)
+  const payload = await response.json() as { message?: { content?: string } }
+  if (typeof payload.message?.content !== 'string') throw new Error('Ollama returned no review content')
+  return JSON.parse(payload.message.content)
+}
+
 export interface Embedder {
   embed(text: string): Promise<number[] | null>
   isAvailable(): Promise<{ reachable: boolean; modelPresent: boolean }>

@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 // code-spider-bik
 import { debugLog } from '../utils/debug'
 
@@ -12,6 +12,7 @@ export interface BeadsIssue {
   id: string
   title: string
   description?: string
+  acceptance_criteria?: string
   status?: string
   priority?: number
   issue_type?: string
@@ -26,6 +27,20 @@ export interface BeadsIssue {
 
 export class BeadsAdapter {
   constructor(private root: string) {}
+
+  showIssues(ids: string[]): BeadsIssue[] {
+    if (ids.length === 0) return []
+    try {
+      const output = execFileSync('bd', ['show', '--json', '--readonly', ...ids.map(id => `--id=${id}`)], {
+        cwd: this.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000,
+      })
+      const issues: unknown = JSON.parse(output)
+      return Array.isArray(issues) ? issues.filter(issue => issue && ids.includes(issue.id) && typeof issue.title === 'string') : []
+    } catch (err) {
+      debugLog('beads', 'bd show failed or returned malformed JSON', err)
+      return []
+    }
+  }
 
   async listIssues(): Promise<BeadsIssue[]> {
     try {

@@ -24,6 +24,7 @@ export function buildThreadReport(review: ThreadReview) {
   return {
     ...snapshot,
     comparable: true,
+    blockingErrors: findings.introduced.filter(finding => finding.confidence === 'high' && finding.severity === 'error').length,
     present: [...findings.introduced, ...findings.existing].map(finding => finding.fingerprint),
     candidates: candidates.slice(0, 5),
   }

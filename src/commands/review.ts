@@ -4,7 +4,9 @@ import { reviewChanges } from '../services/review'
 import { findingComparisonMessage, renderReviewMarkdown } from '../services/review-report'
 import { runReviewTests } from '../services/review-tests'
 import { buildThreadReport } from '../services/review-threads'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { analyzeReviewBehavior } from '../services/review-behavior'
+import { linkedReviewIssues, loadReviewContext } from '../services/review-context'
 
 export default async function run(ctx: CliContext): Promise<void> {
   const base = ctx.flags['base'] ?? 'HEAD'
@@ -12,24 +14,33 @@ export default async function run(ctx: CliContext): Promise<void> {
   const threadPath = ctx.flags['thread-data']
   const source = ctx.flags['source-url']
   const sourceUrl = typeof source === 'string' ? URL.parse(source) : null
+  const model = ctx.flags['model']
+  const issue = ctx.flags['issue']
+  const description = ctx.flags['description-file']
   if (typeof base !== 'string' || ctx.args.length > 0 || (format !== undefined && format !== 'md') ||
       (threadPath !== undefined && typeof threadPath !== 'string') ||
+      [model, issue, description].some(value => value !== undefined && typeof value !== 'string') ||
       (source !== undefined && (format !== 'md' || sourceUrl?.protocol !== 'https:' || sourceUrl.username || sourceUrl.password))) {
-    console.error('Usage: code-spider review [--base <ref>] [--run-tests] [--json | --format md [--source-url <https-url>]]')
+    console.error('Usage: code-spider review [--base <ref>] [--model <ollama-model>] [--issue <ids>] [--run-tests] [--json | --format md]')
     process.exit(1)
   }
   const db = openDb(ctx.dbPath)
   try {
     const review = db.transaction(() => reviewChanges(db, ctx.repoRoot, base))()
     if (typeof threadPath === 'string') writeFileSync(threadPath, JSON.stringify(buildThreadReport(review)))
+    const ids = typeof issue === 'string' ? issue.split(',').map(id => id.trim()) : []
+    if (typeof description === 'string') ids.push(...linkedReviewIssues(readFileSync(description, 'utf8')))
+    const context = loadReviewContext(ctx.repoRoot, review, ids, typeof model === 'string')
+    const behavior = await analyzeReviewBehavior(ctx.repoRoot, review, context, typeof model === 'string' ? model : undefined)
     const testResults = ctx.flags['run-tests'] === true
       ? await runReviewTests(ctx.repoRoot, review.tests.map(test => test.path)) : undefined
     if (ctx.json) {
-      console.log(JSON.stringify({ ...review, ...(testResults === undefined ? {} : { testResults }) }, null, 2))
+      console.log(JSON.stringify({ ...review, context: { rules: context.rules, issues: context.issues }, behavior,
+        ...(testResults === undefined ? {} : { testResults }) }, null, 2))
       return
     }
     if (format === 'md') {
-      console.log(renderReviewMarkdown(review, sourceUrl ?? undefined, testResults).trimEnd())
+      console.log(renderReviewMarkdown(review, sourceUrl ?? undefined, testResults, { context, behavior }).trimEnd())
       return
     }
 
@@ -78,6 +89,26 @@ export default async function run(ctx: CliContext): Promise<void> {
         if (result.status !== 'passed' && result.details) console.log(result.details)
       }
       if (testResults.length === 0) console.log('  No related tests to run.')
+    }
+    if (context.rules.length > 0) console.log(`\nReview guidance: ${context.rules.map(rule => rule.path).join(', ')}`)
+    if (context.issues.length > 0) {
+      console.log('\nLinked issues')
+      for (const linked of context.issues) {
+        console.log(`  ${linked.id} · ${linked.available ? linked.title : 'unavailable'}`)
+        for (const criterion of linked.criteria) {
+          const result = behavior.criteria.find(item => item.id === criterion.id)
+          console.log(`    ${result?.status ?? 'unclear'}: ${criterion.text}${result ? ` · ${result.reason}` : ''}`)
+          if (result?.evidence) console.log(`      ${result.evidence.path}:${result.evidence.line} · ${result.evidence.quote}`)
+        }
+      }
+    }
+    if (behavior.status !== 'not-requested') {
+      console.log(`\nBehavioral review (${behavior.model}) · ${behavior.note ?? `${behavior.findings.length} findings`}`)
+      for (const finding of behavior.findings) {
+        console.log(`  ${finding.evidence.path}:${finding.evidence.line} · ${finding.title}`)
+        console.log(`    ${finding.summary}`)
+        if (finding.suggestion) console.log(`    Suggested replacement for lines ${finding.suggestion.startLine}–${finding.suggestion.endLine}:\n${finding.suggestion.replacement}`)
+      }
     }
 
     const findings = review.findings

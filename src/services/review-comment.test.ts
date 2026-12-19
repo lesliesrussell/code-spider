@@ -116,3 +116,51 @@ else if (args.includes('--input')) appendFileSync(process.env.MOCK_STATE, JSON.s
   expect(publish(true, 'third').exitCode).toBe(0)
   expect(readFileSync(state, 'utf8').trim().split('\n')).toEqual(output)
 })
+
+test('PR review requests dispatch only for open same-repository pull requests', () => {
+  const root = makeTempRepo('review-request')
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/code-spider-review-request.yml', 'utf8')) as {
+    jobs: { request: { steps: Array<{ run: string }> } }
+  }
+  writeFileSync(join(root, 'gh'), `#!/usr/bin/env bash
+if [[ "$1" == api ]]; then
+  printf '%s\\n' "$MOCK_PR"
+else
+  printf '%s\\n' "$*"
+fi
+`, { mode: 0o755 })
+
+  const request = (state: string, repo: string) => {
+    const result = Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', workflow.jobs.request.steps[0]!.run], {
+      env: {
+        ...process.env, PATH: `${root}:${process.env.PATH}`, GITHUB_REPOSITORY: 'example/code-spider',
+        PR_NUMBER: '12', DEFAULT_BRANCH: 'main', MOCK_PR: JSON.stringify({ state, head: { repo: { full_name: repo } } }),
+      },
+    })
+    expect(result.exitCode).toBe(0)
+    return result.stdout.toString()
+  }
+  expect(request('open', 'example/code-spider')).toContain('workflow run code-spider-review.yml --repo example/code-spider --ref main -f pull_request=12')
+  expect(request('closed', 'example/code-spider')).not.toContain('workflow run')
+  expect(request('open', 'fork/code-spider')).not.toContain('workflow run')
+})
+
+test('opt-in review gate requires comparable results for the requested head and no new errors', () => {
+  const root = makeTempRepo('review-gate')
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/code-spider-review.yml', 'utf8')) as {
+    jobs: { gate: { steps: Array<{ run?: string }> } }
+  }
+  const artifact = join(root, 'advisory-review')
+  mkdirSync(artifact)
+  const script = workflow.jobs.gate.steps.find(step => step.run)!.run!
+  const check = (head: string, comparable: boolean, blockingErrors: number) => {
+    writeFileSync(join(artifact, 'threads.json'), JSON.stringify({ head, comparable, blockingErrors }))
+    return Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', script], {
+      env: { ...process.env, RUNNER_TEMP: root, EXPECTED_HEAD: 'head' },
+    }).exitCode
+  }
+  expect(check('head', true, 0)).toBe(0)
+  expect(check('stale', true, 0)).toBe(1)
+  expect(check('head', false, 0)).toBe(1)
+  expect(check('head', true, 1)).toBe(1)
+})

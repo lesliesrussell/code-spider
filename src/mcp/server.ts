@@ -47,8 +47,12 @@ const TOOLS: ToolSpec[] = [
     name: 'review',
     command: 'review',
     description: 'Review local Git changes, impacted callers and tests, and finding regressions against a base ref.',
-    schema: { base: z.string().optional().describe('Git base ref (default HEAD)') },
-    flags: input => optionalFlags(input, ['base']),
+    schema: {
+      base: z.string().optional().describe('Git base ref (default HEAD)'),
+      model: z.string().optional().describe('Opt in to behavioral review with this Ollama model'),
+      issue: z.string().optional().describe('Comma-separated Beads issue IDs'),
+    },
+    flags: input => optionalFlags(input, ['base', 'model', 'issue']),
   },
   {
     name: 'overview',

@@ -206,7 +206,7 @@ export function reviewChanges(db: Database, repoRoot: string, baseRef: string) {
   const currentSubjects = new Set<string>()
   const files = changes.map(change => {
     const oldPath = change.previousPath ?? change.path
-    const ranges = baseRun === null && currentRun === null ? [] : reviewChangedLines(repoRoot, baseCommit, change)
+    const ranges = reviewChangedLines(repoRoot, baseCommit, change)
     const exports = exportsChanged(repoRoot, baseCommit, change)
     const before = reviewSymbols(db, baseRun, oldPath, ranges.map(range => range.before), exports?.removed ?? [],
       change.status === 'D' || change.status.startsWith('R'))

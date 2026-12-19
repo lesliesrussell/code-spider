@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Code Spider: Review local changes",
+      "type": "process",
+      "command": "bun",
+      "args": ["src/index.ts", "review", "--base", "${input:codeSpiderReviewBase}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "codeSpiderReviewBase",
+      "type": "promptString",
+      "description": "Git base ref for the Code Spider review",
+      "default": "HEAD"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 import type { reviewChanges } from './review'
 import type { ReviewTestResult } from './review-tests'
+import type { BehavioralReview } from './review-behavior'
+import type { loadReviewContext } from './review-context'
 
 type Review = ReturnType<typeof reviewChanges>
 
@@ -18,7 +20,8 @@ function inline(value: string): string {
     .replace(/[\\`*_{}\[\]()#!|~]/g, '\\$&')
 }
 
-export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResults?: ReviewTestResult[]): string {
+export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResults?: ReviewTestResult[],
+  evaluation?: { context: ReturnType<typeof loadReviewContext>; behavior: BehavioralReview }): string {
   const lines = [
     '# Code Spider review', '',
     `Base ${review.base.commit.slice(0, 12)} · Head ${review.worktree.head.slice(0, 12)} · ${review.files.length} changed ${review.files.length === 1 ? 'file' : 'files'}`,
@@ -79,6 +82,32 @@ export function renderReviewMarkdown(review: Review, sourceUrl?: URL, testResult
       const details = result.status !== 'passed' && result.details ? ` · ${inline(result.details)}` : ''
       return `**${result.status}** · ${inline(result.paths.join(', '))}${details}`
     })
+  }
+  if (evaluation) {
+    const { context, behavior } = evaluation
+    if (context.rules.length > 0) section('Repository guidance', context.rules, rule =>
+      `${sourceLink(rule.path)} · ${rule.files.length} changed ${rule.files.length === 1 ? 'file' : 'files'}`)
+    if (context.issues.length > 0) {
+      lines.push('', '## Linked Beads issues', '')
+      for (const issue of context.issues) {
+        lines.push(`- ${inline(issue.id)} · ${issue.available ? inline(issue.title) : 'issue data unavailable'}`)
+        for (const criterion of issue.criteria) {
+          const result = behavior.criteria.find(item => item.id === criterion.id)
+          lines.push(`  - **${result?.status ?? 'unclear'}** · ${inline(criterion.text)}${result ? ` · ${inline(result.reason)}` : ''}`)
+          if (result?.evidence) lines.push(`    ${sourceLink(result.evidence.path, result.evidence.line)} · ${inline(result.evidence.quote)}`)
+        }
+      }
+    }
+    if (behavior.status === 'completed') {
+      section(`Behavioral review (${inline(behavior.model ?? '')})`, behavior.findings, finding => {
+        const proposal = finding.suggestion
+          ? ` · Suggested replacement on lines ${finding.suggestion.startLine}–${finding.suggestion.endLine}: ${inline(finding.suggestion.replacement)}` : ''
+        return `${sourceLink(finding.evidence.path, finding.evidence.line)} · **${inline(finding.title)}** · ${inline(finding.summary)}${proposal}`
+      })
+      if (context.patchTruncated) lines.push('', 'Model context used a truncated diff.')
+    } else if (behavior.status === 'unavailable') {
+      lines.push('', '## Behavioral review', '', inline(behavior.note ?? 'Model analysis unavailable.'))
+    }
   }
 
   lines.push('', '## Coverage', '')

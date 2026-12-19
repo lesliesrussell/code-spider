@@ -4,26 +4,79 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Re-review this same-repository pull request number
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: code-spider-review-${{ github.event.pull_request.number || github.ref }}
+  group: code-spider-review-${{ github.event.pull_request.number || inputs.pull_request || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  target:
+    name: Resolve the review target
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      head: ${{ steps.target.outputs.head }}
+      base: ${{ steps.target.outputs.base }}
+      number: ${{ steps.target.outputs.number }}
+      publish: ${{ steps.target.outputs.publish }}
+    steps:
+      - id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_PR: ${{ inputs.pull_request }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            pr=$(jq -c '.pull_request' "$GITHUB_EVENT_PATH")
+          elif [[ -n "$REQUESTED_PR" ]]; then
+            [[ "$REQUESTED_PR" =~ ^[1-9][0-9]*$ ]] || { echo 'Expected a pull request number'; exit 1; }
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$REQUESTED_PR")
+            jq -e --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .head.repo.full_name == $repo' <<< "$pr" > /dev/null || {
+              echo 'Interactive review requires an open same-repository pull request'; exit 1;
+            }
+          else
+            echo "head=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -r --arg repo "$GITHUB_REPOSITORY" '
+            "head=\(.head.sha)", "base=\(.base.sha)", "number=\(.number)",
+            "publish=\(.head.repo.full_name == $repo)"' <<< "$pr" >> "$GITHUB_OUTPUT"
+
   review:
     name: Advisory change review
     runs-on: ubuntu-latest
+    needs: target
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 30
     continue-on-error: true
     outputs:
       report: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - name: Read linked work item references
+        id: description
+        if: needs.target.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ needs.target.outputs.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          description=$(mktemp "$RUNNER_TEMP/code-spider-pr.XXXXXX")
+          if gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$description"; then
+            echo "file=$description" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ needs.target.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -33,7 +86,7 @@ jobs:
 
       - name: Prepare analysis tools and snapshots
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ needs.target.outputs.base }}
         run: |
           review_dir=$(mktemp -d "$RUNNER_TEMP/code-spider-review.XXXXXX")
           {
@@ -83,12 +136,17 @@ jobs:
         id: summary
         if: always()
         env:
-          REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REVIEW_HEAD_SHA: ${{ needs.target.outputs.head }}
+          DESCRIPTION_FILE: ${{ steps.description.outputs.file }}
         run: |
+          context_flags=()
+          if [[ -n "$DESCRIPTION_FILE" ]]; then
+            context_flags=(--description-file "$DESCRIPTION_FILE")
+          fi
           if [[ -n "${REVIEW_BASE:-}" && -x dist/code-spider ]] &&
              dist/code-spider review --base "$REVIEW_BASE" --db "$REVIEW_DIR/index.db" --format md \
                --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$REVIEW_HEAD_SHA" --run-tests \
-               --thread-data "$REVIEW_DIR/threads.json" > "$REVIEW_DIR/review.md"; then
+               --thread-data "$REVIEW_DIR/threads.json" "${context_flags[@]}" > "$REVIEW_DIR/review.md"; then
             cat "$REVIEW_DIR/review.md" >> "$GITHUB_STEP_SUMMARY"
             echo "report=$REVIEW_DIR/review.md" >> "$GITHUB_OUTPUT"
             echo "threads=$REVIEW_DIR/threads.json" >> "$GITHUB_OUTPUT"
@@ -98,7 +156,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         id: upload
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.summary.outputs.report != ''
+        if: needs.target.outputs.publish == 'true' && steps.summary.outputs.report != ''
         with:
           name: advisory-review
           path: |
@@ -108,8 +166,8 @@ jobs:
 
   comment:
     name: Update the PR walkthrough
-    needs: review
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.review.outputs.report != ''
+    needs: [target, review]
+    if: needs.target.outputs.publish == 'true' && needs.review.outputs.report != ''
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -122,8 +180,8 @@ jobs:
       - name: Upsert the review comment
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ needs.target.outputs.number }}
+          PR_HEAD: ${{ needs.target.outputs.head }}
         run: |
           marker='<!-- code-spider-advisory-review -->'
           endpoint="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
@@ -153,8 +211,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ needs.target.outputs.number }}
+          PR_HEAD: ${{ needs.target.outputs.head }}
         run: |
           report="$RUNNER_TEMP/advisory-review/threads.json"
           if ! jq -e --arg head "$PR_HEAD" '.comparable and .head == $head' "$report" > /dev/null; then
@@ -219,3 +277,28 @@ jobs:
             elif ($cleared | not) and ($parts | length) > 1 then
               {id, body: $parts[0]}
             else empty end' "$threads")
+
+  gate:
+    name: Code Spider regression gate
+    needs: [target, review]
+    if: always() && github.event_name == 'pull_request' && vars.CODE_SPIDER_REVIEW_GATE == 'true' && needs.target.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: advisory-review
+          path: ${{ runner.temp }}/advisory-review
+      - name: Check comparable scans for new high-confidence errors
+        env:
+          EXPECTED_HEAD: ${{ needs.target.outputs.head }}
+        run: |
+          report="$RUNNER_TEMP/advisory-review/threads.json"
+          if ! jq -e --arg head "$EXPECTED_HEAD" '.head == $head and .comparable' "$report" > /dev/null; then
+            echo 'Matching, comparable scans are required by this opt-in gate.'
+            exit 1
+          fi
+          if ! jq -e '.blockingErrors == 0' "$report" > /dev/null; then
+            echo 'The review found new high-confidence errors. See the advisory walkthrough.'
+            exit 1
+          fi
