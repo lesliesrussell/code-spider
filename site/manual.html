@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Install Code Spider and learn how to index a repository and review changes.">
+<meta name="theme-color" content="#473550">
+<title>Documentation — Code Spider</title>
+<link rel="icon" href="assets/spider.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap nav">
+<a class="brand" href="./"><span aria-hidden="true">✷</span> CODE<span class="brand-slash">/</span>SPIDER</a>
+<nav aria-label="Main"><a class="feature-nav" href="./#features">Features</a><a aria-current="page" href="manual.html">Docs</a><a class="git-link" href="https://github.com/lesliesrussell/code-spider">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap manual" id="main">
+<aside><p class="eyebrow">On this page</p><nav aria-label="Documentation sections"><a href="#install">Install</a><a href="#index">Index a repository</a><a href="#review">Review changes</a><a href="#models">Model review</a><a href="#github">GitHub Actions</a><a href="#agents">MCP</a></nav></aside>
+<article>
+<h1>Field guide.</h1>
+<p>Get Code Spider running, build your first index, and follow a change through your repository.</p>
+<section id="install"><h2>Install</h2><p>Install Bun, then clone and link Code Spider.</p>
+<pre><code>git clone https://github.com/lesliesrussell/code-spider.git
+cd code-spider
+bun install
+bun link</code></pre>
+<p>Run <code>bun run build</code> to produce a standalone executable at <code>dist/code-spider</code>.</p></section>
+<section id="index"><h2>Index a repository</h2><p>Run these commands from the repository you want to analyze. A semantic index adds symbols and references where the relevant language analyzers are available.</p>
+<pre><code>code-spider inspect .
+code-spider index . --semantic
+code-spider doctor
+code-spider overview</code></pre></section>
+<section id="review"><h2>Review changes</h2><p>Use <code>HEAD</code> for uncommitted changes or your target branch for a PR comparison. Matching indexes add affected callers and tests. Full scans of both snapshots are needed to compare findings.</p>
+<pre><code>code-spider review --base HEAD
+code-spider review --base origin/main --format md</code></pre>
+<p><a href="https://github.com/lesliesrussell/code-spider/blob/master/docs/pull-request-review.md">Read the review guide for Beads criteria, test runners, and GitHub setup ↗</a></p></section>
+<section id="models"><h2>Model review</h2><p>Use an installed Ollama model for local review, or configure a Gemini credential and select a Gemini model explicitly.</p>
+<pre><code>code-spider review --model qwen3.5:4b
+
+GEMINI_API_KEY_FILE="$HOME/.config/gemini/api-key" \
+  code-spider review --model gemini/gemini-3.8-flash</code></pre>
+<p>Gemini receives the patch and selected review context. Google may use free-tier inputs and outputs to improve its products. Use public, non-sensitive changes with that tier.</p>
+<p><a href="https://aistudio.google.com/docs/terms#data-use-unpaid">Gemini data terms ↗</a> · <a href="https://github.com/lesliesrussell/code-spider/tree/master/benchmarks/review">Benchmark results ↗</a></p></section>
+<section id="github"><h2>GitHub Actions</h2><p>The bundled workflow produces an advisory report and can publish inline findings on same-repository pull requests. GitHub-hosted model review uses Ollama. An optional regression gate checks deterministic results.</p><p><a href="https://github.com/lesliesrussell/code-spider/blob/master/docs/pull-request-review.md#github">Workflow setup and configuration ↗</a></p></section>
+<section id="agents"><h2>MCP for agents</h2><p>Install the stdio server in a project to let agents query the index and request reviews.</p><pre><code>code-spider mcp install</code></pre><p><a href="https://github.com/lesliesrussell/code-spider/blob/master/docs/mcp-server.md">MCP setup and tool reference ↗</a></p></section>
+</article></main>
+<footer><div class="wrap nav"><a class="brand" href="./"><span aria-hidden="true">✷</span> CODE/SPIDER</a><span>MIT-licensed</span><a href="https://github.com/lesliesrussell/code-spider">Source on GitHub ↗</a></div></footer>
+</body>
+</html>

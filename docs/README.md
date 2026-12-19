@@ -2,6 +2,7 @@
 
 ## Current guides
 
+- [Code Spider website](https://lesliesrussell.github.io/code-spider/) introduces the project and provides a quick-start guide.
 - [Pull request review](pull-request-review.md) covers local review, Ollama, Gemini, and GitHub Actions.
 - [MCP server](mcp-server.md) covers agent setup and review arguments.
 - [Behavioral review benchmark](../benchmarks/review/README.md) covers the cases, scoring, and results.

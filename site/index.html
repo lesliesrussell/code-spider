@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Code Spider maps your codebase, traces change impact, and reviews pull requests with source evidence.">
+<meta name="theme-color" content="#473550">
+<title>Code Spider — More eyes on your code.</title>
+<link rel="icon" href="assets/spider.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap nav">
+<a class="brand" href="./"><span aria-hidden="true">✷</span> CODE<span class="brand-slash">/</span>SPIDER</a>
+<nav aria-label="Main"><a class="feature-nav" href="#features">Features</a><a href="manual.html">Docs</a><a class="git-link" href="https://github.com/lesliesrussell/code-spider">GitHub ↗</a></nav>
+</div></header>
+<main id="main" class="wrap">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="eyebrow"><span class="signal"></span> Repository intelligence / Open source</p>
+<h1 id="hero-title">More eyes<br>on your <em>code.</em></h1>
+<p class="intro">Map a codebase, trace what a change affects, and review it with evidence you can follow back to the source.</p>
+<div class="actions"><a class="button primary" href="manual.html#install">Get started <span>↗</span></a><a class="button secondary" href="#demo">See it in action <span>↓</span></a></div>
+</div>
+<figure class="poster">
+<img src="assets/spider.png" alt="A fuzzy jumping spider with glossy black eyes and pink mouthparts" width="1788" height="1788" fetchpriority="high">
+<div class="frame" aria-hidden="true"></div>
+<figcaption><span>THE CODE SPIDER</span><span aria-hidden="true">✳</span></figcaption>
+</figure>
+</section>
+<div class="ribbon" aria-label="Available interfaces"><span>LOCAL CLI</span><span aria-hidden="true">✷</span><span>GITHUB ACTIONS</span><span aria-hidden="true">✷</span><span>MCP FOR AGENTS</span></div>
+<section id="features" class="section">
+<p class="eyebrow">What it does</p>
+<h2>Follow the threads.</h2>
+<div class="grid">
+<article class="card dark"><p class="card-icon" aria-hidden="true">↳</p><h3>See what a change touches.</h3><p>Compare Git snapshots and surface affected callers, related tests, and new intelligence findings.</p><a href="manual.html#review">Review a change ↗</a></article>
+<article class="card pink"><p class="card-icon" aria-hidden="true">✷</p><h3>Map unfamiliar code.</h3><p>Build a local SQLite index of symbols, dependencies, and hotspots. Query it from the CLI or through MCP.</p><a href="manual.html#index">Build an index ↗</a></article>
+<article class="card green"><p class="card-icon" aria-hidden="true">◎</p><h3>Put findings in the PR.</h3><p>Publish an advisory walkthrough in GitHub Actions and opt into a regression gate or an Ollama review.</p><a href="manual.html#github">Set up GitHub review ↗</a></article>
+</div>
+</section>
+<section class="section demo" id="demo">
+<div><p class="eyebrow">From the terminal</p><h2>Start with one command.</h2><p class="intro">Review your current changes first. Add an index when you need caller and test context, or opt into model-assisted review.</p><a class="text-link" href="manual.html">Open the documentation ↗</a></div>
+<div class="terminal"><div class="terminal-head"><span>● ● ●</span><span>CODE/SPIDER</span></div>
+<div class="commands" aria-label="Command examples">
+<div><span>Review your worktree</span><pre><code>code-spider review --base HEAD</code></pre><button type="button" data-copy>Copy</button></div>
+<div><span>Build a semantic index</span><pre><code>code-spider index . --semantic</code></pre><button type="button" data-copy>Copy</button></div>
+<div><span>Use local model review</span><pre><code>code-spider review --model qwen3.5:4b</code></pre><button type="button" data-copy>Copy</button></div>
+</div></div>
+</section>
+<section class="section evidence">
+<div><p class="eyebrow">Behavioral review benchmark</p><h2>What the models caught.</h2></div>
+<div><p>Gemini 3.8 Flash caught the date-fns regression both tested local models missed. It completed two of five reviews, with service errors on the remaining three.</p><a class="text-link" href="https://github.com/lesliesrussell/code-spider/tree/master/benchmarks/review">Read the benchmark ↗</a></div>
+</section>
+</main>
+<footer><div class="wrap nav"><a class="brand" href="./"><span aria-hidden="true">✷</span> CODE/SPIDER</a><span>MIT-licensed</span><a href="https://github.com/lesliesrussell/code-spider">Source on GitHub ↗</a></div></footer>
+</body>
+</html>
